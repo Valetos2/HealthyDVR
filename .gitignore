@@ -1,0 +1,22 @@
+# Local secrets, captured traffic, recordings and generated distributions
+settings.json
+settings-*.tmp
+logs/
+exports/
+startup-error.txt
+*.har
+*.pcap
+*.pcapng
+*.scp
+*.raw
+*.ps
+*.h264
+*.hevc
+*.mp4
+*.mkv
+*.exe
+*.zip
+*.7z
+*.log
+__pycache__/
+dist/

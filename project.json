@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "name": "HealthyDVR",
+  "version": "0.0.6",
+  "license": "MIT",
+  "repository": "https://github.com/Valetos2/HealthyDVR",
+  "branches": {"release": "main", "experimental": "test"},
+  "runtime": {"language": "Go", "minimum_go": "1.23", "module": "legacycctv", "dependencies": ["Go standard library", "external FFmpeg"], "target": "windows/amd64", "executable": "HealthyDVR.exe", "listen": "127.0.0.1:47683", "ui": "source/ui.html"},
+  "entrypoints": {"backend": "source/main.go", "build": "build.ps1", "agent_instructions": "AGENTS.md", "user_documentation": "README.md"},
+  "source_map": {"authentication": ["main.go", "probe.go"], "archive_index": ["archive.go", "oldest.go"], "preview": ["main.go", "clip.go", "picture.go", "psaudio.go"], "export": ["export.go", "stitch.go", "mosaic.go", "audio_spool.go"], "ffmpeg": ["ffupdate.go"], "lifecycle": ["lifecycle.go", "tray_windows.go", "proc_windows.go"], "preferences": ["settings.go"], "assets": ["gap.png", "make_icon.py", "healthydvr.ico", "icon_windows_amd64.syso"]},
+  "protocols": {"supported_family": "legacy Hikvision-compatible DVR HTTP SDK + ISAPI", "live": "IMKH framed RTP", "archive": "framed MPEG-PS", "video": ["H.264", "HEVC"], "audio": ["G.711 mu-law 8 kHz", "AAC export"], "unverified": ["other DVR/NVR firmware", "arbitrary IP cameras", "ONVIF", "RTSP"]},
+  "local_api": {"probe": "/probe", "calendar": "/calendar", "records": "/records", "oldest": "/oldest", "latest": "/latest", "clip": "/clip", "traffic": "/archive-traffic", "live_start": "/start", "live_stop": "/stop", "status": "/status", "frame": "/frame", "audio": "/audio", "export": "/export", "mosaic": "/mosaic", "preferences": "/settings", "ffmpeg": "/ffmpeg"},
+  "limits": {"ui_channels": 32, "archive_search_first_day": "1970-01-01", "initial_archive_lead_seconds": 300, "preview_clip_seconds": 5, "cache_target_mib": 192, "pinned_cache_mib": 128, "pinned_clip_limit": 512, "clip_response_mib": 64, "export_segment_input_gib": 2, "mosaic_segment_limit": 256, "export_cross_day": false, "manual_cache_cross_day": false},
+  "tests": {"command": "cd source && go test ./...", "javascript": "node --check extracted ui.html script", "browser": "mock API regression", "hardware_encoders_verified_on_target": false, "absolute_frame_time_verified": false},
+  "privacy": {"store_password": false, "exclude": ["settings.json", "logs/", "exports/", "startup-error.txt", "traffic captures", "recordings", "credentials", "session tokens", "real device addresses"]},
+  "planned": ["protocol adapters for additional DVR/NVR and camera families", "connection profiles with secure credentials", "improved absolute timestamp sync", "disk cache", "cross-day export"]
+}

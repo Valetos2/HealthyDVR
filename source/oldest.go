@@ -1,0 +1,123 @@
+package main
+
+import (
+	"context"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+const archiveEpochDay = "1970-01-01"
+
+type dayProbe func(from, through time.Time) (bool, error)
+
+// Search inclusive day ranges by existence, not by the order returned by DVR.
+// A failed or ambiguous range query is never treated as an empty range.
+func earliestDay(ctx context.Context, from, through time.Time, probe dayProbe) (string, error) {
+	if through.Before(from) {
+		return "", errors.New("invalid archive bounds")
+	}
+	exists, e := probe(from, through)
+	if e != nil || !exists {
+		return "", e
+	}
+	for from.Before(through) {
+		if e = ctx.Err(); e != nil {
+			return "", e
+		}
+		mid := from.AddDate(0, 0, int(through.Sub(from)/(24*time.Hour))/2)
+		yes, e := probe(from, mid)
+		if e != nil {
+			return "", e
+		}
+		if yes {
+			through = mid
+		} else {
+			from = mid.AddDate(0, 0, 1)
+		}
+	}
+	return from.Format("2006-01-02"), nil
+}
+
+func latestDay(ctx context.Context, from, through time.Time, probe dayProbe) (string, error) {
+	if through.Before(from) {
+		return "", errors.New("invalid archive bounds")
+	}
+	exists, e := probe(from, through)
+	if e != nil || !exists {
+		return "", e
+	}
+	for from.Before(through) {
+		if e = ctx.Err(); e != nil {
+			return "", e
+		}
+		mid := from.AddDate(0, 0, (int(through.Sub(from)/(24*time.Hour))+1)/2)
+		yes, e := probe(mid, through)
+		if e != nil {
+			return "", e
+		}
+		if yes {
+			from = mid
+		} else {
+			through = mid.AddDate(0, 0, -1)
+		}
+	}
+	return from.Format("2006-01-02"), nil
+}
+
+func boundaryRecording(ctx context.Context, c *http.Client, u *url.URL, session string, o ArchiveOptions, l *logger, latest bool) (string, error) {
+	from, _ := time.Parse("2006-01-02", archiveEpochDay)
+	through, e := time.Parse("2006-01-02", o.Day)
+	if e != nil || through.Before(from) || through.After(time.Now().UTC().AddDate(0, 0, 2)) {
+		return "", errors.New("invalid archive upper bound")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	search := earliestDay
+	if latest {
+		search = latestDay
+	}
+	return search(ctx, from, through, func(a, b time.Time) (bool, error) {
+		id := randomToken()[:32]
+		id = id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]
+		end := b.AddDate(0, 0, 1).Add(-time.Second)
+		body := fmt.Sprintf("<CMSearchDescription><searchID>%s</searchID><trackList><trackID>%d</trackID></trackList><timeSpanList><timeSpan><startTime>%s</startTime><endTime>%s</endTime></timeSpan></timeSpanList><maxResults>1</maxResults><searchResultPostion>0</searchResultPostion><metadataList><metadataDescriptor>//recordType.meta.std-cgi.com</metadataDescriptor></metadataList></CMSearchDescription>", id, track(o.Options), a.Format(time.RFC3339), end.Format(time.RFC3339))
+		raw, e := api(ctx, c, u, "POST", "/ISAPI/ContentMgmt/search", session, []byte(body), l)
+		if e != nil {
+			return false, e
+		}
+		var d struct {
+			Status  string       `xml:"responseStatusStrg"`
+			Matches []RecordSpan `xml:"matchList>searchMatchItem"`
+		}
+		if e = xml.Unmarshal(raw, &d); e != nil {
+			return false, e
+		}
+		switch strings.ToUpper(strings.TrimSpace(d.Status)) {
+		case "NO MATCHES", "NOMATCHES", "NO_MATCHES":
+			if len(d.Matches) == 0 {
+				return false, nil
+			}
+		case "OK", "MORE":
+			if len(d.Matches) == 0 {
+				if strings.EqualFold(d.Status, "OK") {
+					return false, nil
+				}
+				return false, errors.New("empty MORE page")
+			}
+			for _, m := range d.Matches {
+				start, e1 := time.Parse(time.RFC3339, m.Start)
+				stop, e2 := time.Parse(time.RFC3339, m.End)
+				if e1 != nil || e2 != nil || !stop.After(start) || start.After(end) || !stop.After(a) {
+					return false, errors.New("DVR returned recording outside queried bounds")
+				}
+			}
+			return true, nil
+		}
+		return false, fmt.Errorf("archive range search: %s", d.Status)
+	})
+}
