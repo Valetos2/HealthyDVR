@@ -188,7 +188,17 @@ func (a *app) archiveQuery(ctx context.Context, o ArchiveOptions, kind string) (
 		_, _ = api(lc, c, u, "PUT", "/ISAPI/Security/sessionLogout", session, nil, l)
 	}()
 	if kind == "oldest" || kind == "latest" {
-		return boundaryRecording(ctx, c, u, session, o, l, kind == "latest")
+		hint, key := "", archiveBoundaryKey(strings.ToLower(u.String()), o.User, o.Channel, kind)
+		if a.settings != nil {
+			hint = a.settings.boundaryHint(key)
+		}
+		day, err := boundaryRecording(ctx, c, u, session, o, l, kind == "latest", hint)
+		if err == nil && day != "" && ctx.Err() == nil && a.settings != nil {
+			if e := a.settings.rememberBoundary(key, day); e != nil {
+				l.add("WARN", "archive.boundary.cache", "cannot save boundary hint")
+			}
+		}
+		return day, err
 	}
 	if kind == "calendar" {
 		if o.Year < 1970 || o.Year > 2100 || o.Month < 1 || o.Month > 12 {

@@ -1,6 +1,6 @@
 # HealthyDVR — developer / AI handoff
 
-Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.0.6, the first public release. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
+Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.0.7, a maintenance update. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
 
 ## Architecture
 
@@ -12,7 +12,7 @@ Read `README.md` and `project.json` before editing. The repository is a local DV
 
 - Explicit connection failure must release UI busy state; the user can correct credentials without restarting. Reconnect stops old streams and clears session-specific indexes.
 - Loopback only; authenticated local API; no passwords in settings, no secrets/logs/recordings in commits. Avoid credential logging, even with detailed diagnostics. Do not publish private fixture captures. Use RFC 5737 addresses and synthetic images.
-- Selecting a day or seeking while paused never starts the playback clock. Initial archive navigation uses the newest confirmed day, with a five-minute lead-in, clamped to midnight. Date search errors are not evidence of an empty archive. Keep timeline zoom, viewport and cursor separate.
+- Selecting a day or seeking while paused never starts the playback clock. Initial archive navigation immediately opens today, with a five-minute lead-in on its loaded recordings, clamped to midnight. Boundary search is independent, single-worker, paced, cancellable, and must never navigate automatically. Server-owned settings store per-channel confirmed date hints; they are not proof of current archive bounds. Date search errors are not evidence of an empty archive. Keep timeline zoom, viewport and cursor separate.
 - Each camera has independent source parameters, cache keys and aspect modes; at most one active preview clip per channel; round-robin priorities. Keep cached seeking and export source data separate.
 - Default export removes gaps. In mosaic mode remove only common gaps; keep channel alignment. Copy mode never silently re-encodes video. Fail on missing significant source data rather than presenting a partial export as complete. Preserve the old/new FFmpeg filter-file compatibility probe.
 - Keep `main` for published versions and `test` for experiments. Update version strings, README, manifest and build docs together. Do not rewrite branch history or release binaries without user approval. Existing MIT license remains in force.

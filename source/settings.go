@@ -1,15 +1,18 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type preferences struct {
+	ArchiveBounds      map[string]string `json:"archiveBounds,omitempty"`
 	FPSLimit           bool              `json:"fpsLimit"`
 	FFCheckOnStart     bool              `json:"ffCheckOnStart"`
 	Logging            bool              `json:"logging"`
@@ -47,6 +50,7 @@ func (s *settingsStore) get() preferences {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.value
+	p.ArchiveBounds = nil // server-owned; ordinary UI preference saves cannot overwrite it
 	p.Codecs = map[string]string{}
 	for k, v := range s.value.Codecs {
 		p.Codecs[k] = v
@@ -80,6 +84,11 @@ func (s *settingsStore) set(p preferences) error {
 			return fmt.Errorf("invalid aspect")
 		}
 	}
+	p.ArchiveBounds = s.value.ArchiveBounds
+	return s.writeLocked(p)
+}
+
+func (s *settingsStore) writeLocked(p preferences) error {
 	b, e := json.MarshalIndent(p, "", "  ")
 	if e != nil {
 		return e
@@ -102,4 +111,33 @@ func (s *settingsStore) set(p preferences) error {
 	s.value = p
 	s.logging.Store(p.Logging)
 	return nil
+}
+
+// Hash the recorder/account/channel identity; never store the password or token.
+func archiveBoundaryKey(address, user string, channel int, kind string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%q|%q|%d|%s", address, user, channel, kind))))
+}
+func (s *settingsStore) boundaryHint(key string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.value.ArchiveBounds[key]
+}
+func (s *settingsStore) rememberBoundary(key, day string) error {
+	if _, e := time.Parse("2006-01-02", day); e != nil {
+		return e
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.value.ArchiveBounds[key] == day {
+		return nil
+	}
+	p := s.value
+	p.ArchiveBounds = make(map[string]string, len(s.value.ArchiveBounds)+1)
+	if len(s.value.ArchiveBounds) < 8192 {
+		for k, v := range s.value.ArchiveBounds {
+			p.ArchiveBounds[k] = v
+		}
+	}
+	p.ArchiveBounds[key] = day
+	return s.writeLocked(p)
 }

@@ -69,7 +69,63 @@ func latestDay(ctx context.Context, from, through time.Time, probe dayProbe) (st
 	return from.Format("2006-01-02"), nil
 }
 
-func boundaryRecording(ctx context.Context, c *http.Client, u *url.URL, session string, o ArchiveOptions, l *logger, latest bool) (string, error) {
+// A hint only changes the order and size of probes, never the meaning of an
+// empty response. Check the outside range too: disks may be replaced or restored.
+func hintedBoundaryDay(ctx context.Context, from, through time.Time, hint string, latest bool, probe dayProbe) (string, error) {
+	search := earliestDay
+	if latest {
+		search = latestDay
+		yes, err := probe(through, through)
+		if err != nil {
+			return "", err
+		}
+		if yes {
+			return through.Format("2006-01-02"), nil
+		}
+		through = through.AddDate(0, 0, -1)
+		if through.Before(from) {
+			return "", nil
+		}
+	}
+	h, err := time.Parse("2006-01-02", hint)
+	if err == nil && latest && h.Equal(through.AddDate(0, 0, 1)) {
+		h = through
+	}
+	if err != nil || h.Before(from) || h.After(through) {
+		return search(ctx, from, through, probe)
+	}
+	lo, hi := h.AddDate(0, 0, -7), h.AddDate(0, 0, 7)
+	if lo.Before(from) {
+		lo = from
+	}
+	if hi.After(through) {
+		hi = through
+	}
+	near, err := search(ctx, lo, hi, probe)
+	if err != nil {
+		return "", err
+	}
+	firstA, firstB := from, lo.AddDate(0, 0, -1)
+	lastA, lastB := hi.AddDate(0, 0, 1), through
+	if latest {
+		firstA, firstB, lastA, lastB = lastA, lastB, firstA, firstB
+	}
+	if !firstB.Before(firstA) {
+		v, err := search(ctx, firstA, firstB, probe)
+		if err != nil || v != "" {
+			return v, err
+		}
+	}
+	if near != "" {
+		return near, nil
+	}
+	if !lastB.Before(lastA) {
+		return search(ctx, lastA, lastB, probe)
+	}
+	return "", nil
+}
+
+func boundaryRecording(ctx context.Context, c *http.Client, u *url.URL, session string, o ArchiveOptions, l *logger, latest bool, hint string) (string, error) {
 	from, _ := time.Parse("2006-01-02", archiveEpochDay)
 	through, e := time.Parse("2006-01-02", o.Day)
 	if e != nil || through.Before(from) || through.After(time.Now().UTC().AddDate(0, 0, 2)) {
@@ -77,11 +133,14 @@ func boundaryRecording(ctx context.Context, c *http.Client, u *url.URL, session 
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	search := earliestDay
-	if latest {
-		search = latestDay
-	}
-	return search(ctx, from, through, func(a, b time.Time) (bool, error) {
+	return hintedBoundaryDay(ctx, from, through, hint, latest, func(a, b time.Time) (bool, error) {
+		// Only one browser worker, with a cancellable pause between DVR requests.
+		// This limits index request rate without throttling the foreground video.
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
 		id := randomToken()[:32]
 		id = id[:8] + "-" + id[8:12] + "-" + id[12:16] + "-" + id[16:20] + "-" + id[20:]
 		end := b.AddDate(0, 0, 1).Add(-time.Second)
