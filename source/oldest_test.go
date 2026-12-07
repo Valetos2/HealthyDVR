@@ -76,14 +76,14 @@ func TestHintedBoundaryDay(t *testing.T) {
 		max              int
 	}{
 		{"today fast", "2025-03-01", "2026-12-08", true, []string{"2025-03-01", "2026-12-08"}, 1},
-		{"unchanged oldest", "2026-11-15", "2026-11-15", false, []string{"2026-11-15", "2026-12-01"}, 6},
-		{"rollover", "2026-11-15", "2026-11-18", false, []string{"2026-11-18", "2026-12-01"}, 6},
-		{"restored older disk", "2026-11-15", "2000-01-01", false, []string{"2000-01-01", "2026-11-15"}, 23},
-		{"new disk", "2020-01-01", "2026-12-01", false, []string{"2026-12-01"}, 18},
+		{"unchanged oldest", "2026-11-15", "2026-11-15", false, []string{"2026-11-15", "2026-12-01"}, 40},
+		{"rollover", "2026-11-15", "2026-11-18", false, []string{"2026-11-18", "2026-12-01"}, 40},
+		{"restored older disk", "2026-11-15", "2000-01-01", false, []string{"2000-01-01", "2026-11-15"}, 40},
+		{"new disk", "2020-01-01", "2026-12-01", false, []string{"2026-12-01"}, 40},
 		{"latest cached", "2026-11-15", "2026-11-16", true, []string{"2026-10-10", "2026-11-16"}, 7},
 		{"latest newer outside hint", "2020-01-01", "2026-12-01", true, []string{"2020-01-01", "2026-12-01"}, 22},
 		{"latest older outside hint", "2026-11-15", "2000-01-01", true, []string{"2000-01-01"}, 20},
-		{"empty", "2026-11-15", "", false, nil, 3},
+		{"empty", "2026-11-15", "", false, nil, 40},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -112,5 +112,22 @@ func TestHintedBoundaryDay(t *testing.T) {
 	})
 	if e == nil {
 		t.Fatal("outside-range failure suppressed")
+	}
+}
+
+func TestBackwardOldestOrder(t *testing.T) {
+	lo,_ := time.Parse("2006-01-02","1970-01-01")
+	hi,_ := time.Parse("2006-01-02","2026-12-08")
+	for _, want := range []string{"1970-01-01","1970-01-03","2000-01-01","2026-12-01",""} {
+		target,_ := time.Parse("2006-01-02",want)
+		n := 0
+		epochProbes := 0
+		got,err := backwardOldestDay(context.Background(),lo,hi,"",func(a,b time.Time)(bool,error){
+			n++
+			if n == 1 && (!b.Equal(hi) || !a.Equal(hi.AddDate(0,0,-6))) { t.Fatal("not recent first",a,b) }
+			if a.Equal(lo) { if !b.Equal(lo) { t.Fatal("epoch not isolated") }; epochProbes++ }
+			return want != "" && !target.Before(a) && !target.After(b),nil
+		})
+		if err != nil || got != want || epochProbes != 1 { t.Fatal(got,want,epochProbes,err) }
 	}
 }

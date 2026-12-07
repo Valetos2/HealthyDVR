@@ -1,6 +1,6 @@
 # HealthyDVR — developer / AI handoff
 
-Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.0.7, a maintenance update. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
+Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.0.8, a maintenance update. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
 
 ## Architecture
 
@@ -23,6 +23,6 @@ Use `cd source && go test ./...` with FFmpeg available where possible, extract i
 
 ## Future extensions
 
-- Next version: earliest archive search should prioritize saved hints and recent date ranges, expanding backward; probe 1970-01-01 separately, verify earlier unsearched ranges before claiming a global oldest date, preserve sparse archives and distinguish failed probes from empty ranges. Keep background cancellation and pacing. Do not treat an isolated epoch-day recording as an error.
+- Earliest archive search uses recent-first disjoint expanding ranges, saved hints and an isolated epoch-day probe; never stop at a gap. Releases are built by GitHub Actions; do not transfer binary data through AI context.
 
 Prefer a protocol adapter interface before adding another vendor. Add profiles only with a deliberate credential-storage policy (no plaintext password in settings). Prefer synthetic fixtures before using any device data. Do not silently relax validation to make a test pass.

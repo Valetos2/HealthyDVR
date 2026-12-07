@@ -69,9 +69,48 @@ func latestDay(ctx context.Context, from, through time.Time, probe dayProbe) (st
 	return from.Format("2006-01-02"), nil
 }
 
+// Probe recent ranges first, then verify every earlier range, including sparse
+// archives. Epoch day is checked separately so a clock reset is not missed.
+func backwardOldestDay(ctx context.Context, from, through time.Time, hint string, probe dayProbe) (string, error) {
+	if through.Before(from) { return "", errors.New("invalid archive bounds") }
+	check := func(a,b time.Time) (bool,error) {
+		if err := ctx.Err(); err != nil { return false,err }
+		return probe(a,b)
+	}
+	epoch := from
+	from = from.AddDate(0,0,1)
+	best := ""
+	h, err := time.Parse("2006-01-02",hint)
+	cursor := through
+	if err == nil && !h.Before(from) && !h.After(through) {
+		lo, hi := h.AddDate(0,0,-7), h.AddDate(0,0,7)
+		if lo.Before(from) { lo = from }; if hi.After(through) { hi = through }
+		best, err = earliestDay(ctx,lo,hi,check)
+		if err != nil { return "",err }
+		if best != "" { cursor = lo.AddDate(0,0,-1) }
+	}
+	// Disjoint, progressively larger windows. Remember the oldest nonempty
+	// window and refine it only once, after all older windows are checked.
+	var foundLo, foundHi time.Time
+	for span := 7; !cursor.Before(from); span *= 2 {
+		lo := cursor.AddDate(0,0,1-span)
+		if lo.Before(from) { lo = from }
+		yes, err := check(lo,cursor)
+		if err != nil { return "",err }
+		if yes { foundLo,foundHi = lo,cursor }
+		cursor = lo.AddDate(0,0,-1)
+	}
+	yes, err := check(epoch,epoch)
+	if err != nil { return "",err }
+	if yes { return epoch.Format("2006-01-02"),nil }
+	if !foundLo.IsZero() { return earliestDay(ctx,foundLo,foundHi,check) }
+	return best,nil
+}
+
 // A hint only changes the order and size of probes, never the meaning of an
 // empty response. Check the outside range too: disks may be replaced or restored.
 func hintedBoundaryDay(ctx context.Context, from, through time.Time, hint string, latest bool, probe dayProbe) (string, error) {
+	if !latest { return backwardOldestDay(ctx,from,through,hint,probe) }
 	search := earliestDay
 	if latest {
 		search = latestDay
