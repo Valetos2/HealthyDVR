@@ -1,0 +1,20 @@
+# Runtime data
+settings.json
+settings-*.tmp
+instance.json
+startup-error.txt
+logs/
+exports/
+*.har
+*.pcap
+*.pcapng
+*.imkh
+*.hevc
+*.h264
+*.ps
+*.raw
+*.mp4
+*.7z
+*.zip
+*.exe
+Bridge-linux
