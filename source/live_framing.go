@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 )
 
 const (
@@ -127,12 +130,24 @@ func (f *liveFramer) recover(offset int64, h []byte) (skipped int, err error) {
 			if f.l.researchKeys==nil{f.l.researchKeys=map[string]int{}}
 			if _,ok:=f.l.researchKeys[key];!ok&&len(f.l.researchKeys)>=8{return}
 			f.l.researchKeys[key]++
-			if f.l.researchKeys[key]!=1{return}
+			if f.l.researchKeys[key]!=1{
+				count:=f.l.researchKeys[key];if count&(count-1)==0{f.l.add("INFO","packet.research.repeat",map[string]any{"signature":key,"count":count,"offset":offset})}
+				return
+			}
 			n:=min(liveResyncLimit-len(fullAfter),f.r.Buffered())
 			if n>0{b,_:=f.r.Peek(n);fullAfter=append(fullAfter,b...)}
 			var next map[string]any
 			if err==nil&&f.r.Buffered()>=4{h,_:=f.r.Peek(4);n:=liveLength(h);if n>0&&n<=f.r.Buffered(){p,_:=f.r.Peek(n);next=livePacketMeta(p)}}
-			f.l.add("INFO","packet.research",map[string]any{"offset":offset,"signature":key,"skipped":skipped,"before_hex":hex.EncodeToString(fullBefore),"after_hex":hex.EncodeToString(fullAfter),"after_complete":len(fullAfter)==liveResyncLimit,"previous":f.lastPacket,"next":next,"recovered":err==nil})
+			// Keep large payloads on disk only, never in the browser status ring.
+			meta:=map[string]any{"offset":offset,"signature":key,"skipped":skipped,"before_bytes":len(fullBefore),"after_bytes":len(fullAfter),"after_complete":len(fullAfter)==liveResyncLimit,"previous":f.lastPacket,"next":next,"recovered":err==nil}
+			sample:=map[string]any{"meta":meta,"before_hex":hex.EncodeToString(fullBefore),"after_hex":hex.EncodeToString(fullAfter)}
+			name:=fmt.Sprintf("research-%02d.json",len(f.l.researchKeys))
+			if f.l.folder==""{return}
+			if e:=os.MkdirAll(f.l.folder,0700);e!=nil{f.l.add("WARN","packet.research.write_failed","cannot create diagnostics folder");return}
+			data,e:=json.Marshal(sample)
+			if e==nil{e=os.WriteFile(filepath.Join(f.l.folder,name),data,0600)}
+			if e!=nil{f.l.add("WARN","packet.research.write_failed","cannot save sample");return}
+			meta["file"]=name;f.l.add("INFO","packet.research",meta)
 		}()
 	}
 	capture := f.l.enabled != nil && f.l.enabled.Load() && f.l.framingSamples.Add(1) <= 3

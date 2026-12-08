@@ -95,7 +95,6 @@ type logger struct {
 	closed  bool
 	framingSamples atomic.Uint32
 	researchKeys map[string]int
-	researchAttempts int
 }
 
 func (l *logger) add(level, name string, data any) {

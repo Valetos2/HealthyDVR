@@ -1,6 +1,6 @@
 # HealthyDVR — developer / AI handoff
 
-Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.1.4 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
+Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.1.5 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
 
 ## Architecture
 
@@ -28,7 +28,7 @@ Use `cd source && go test ./...` with FFmpeg available where possible, extract i
 
 ## Future extensions
 
-- Before the next TEST build read [docs/NEXT_TEST_PLAN.md](docs/NEXT_TEST_PLAN.md), the owner's queued UI, icon, lease and protocol-capture requirements. Do not start implementation or a build until the owner finishes testing 0.1.4 and requests it. This plan is not a description of implemented features.
+- [docs/NEXT_TEST_PLAN.md](docs/NEXT_TEST_PLAN.md) records the owner's requirements for 0.1.5; implementation committed, device/UI verification pending. See the status at the end of that file.
 
 - Earliest archive search uses recent-first disjoint expanding ranges, saved hints and an isolated epoch-day probe; never stop at a gap. Releases are built by GitHub Actions; do not transfer binary data through AI context.
 

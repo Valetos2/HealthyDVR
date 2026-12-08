@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "HealthyDVR",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "license": "LicenseRef-HealthyDVR-Free-Distribution-1.0",
   "repository": "https://github.com/Valetos2/HealthyDVR",
   "branches": {
@@ -123,7 +123,8 @@
     "mosaic": "/mosaic",
     "preferences": "/settings",
     "ffmpeg": "/ffmpeg",
-    "dahua_index": "/dahua-index"
+    "dahua_index": "/dahua-index",
+    "ui_event": "/ui-event"
   },
   "limits": {
     "ui_channels": 32,
@@ -150,7 +151,9 @@
     "preview_cpu_threads_default": 2,
     "preview_jpeg_fps_default": 10,
     "dahua_parallel_clips": 2,
-    "hikvision_parallel_clips": 4
+    "hikvision_parallel_clips": 4,
+    "research_samples_per_session": 8,
+    "research_bytes_each_side": 65536
   },
   "tests": {
     "command": "cd source && go test ./...",

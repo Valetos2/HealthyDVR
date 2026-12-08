@@ -23,13 +23,13 @@ func previewInputArgs(o Options)[]string{
 	return a
 }
 func previewFilter(o Options)string{
-	f:="showinfo=checksum=0,scale='min(1280,iw)':-2"
+	f:="showinfo=checksum=0"
 	// Explicit hardware surfaces + hwdownload prevent silent software
 	// fallback being advertised as GPU. 8-bit NV12 only in this test.
 	if previewGPU(o){f="hwdownload,format=nv12,"+f}
-	if o.Archive{return "fps=10,"+f}
+	if o.Archive{return "fps=10,"+f+",scale='min(1280,iw)':-2"}
 	if o.PreviewFPS==5||o.PreviewFPS==10{f+=fmt.Sprintf(",fps=%d",o.PreviewFPS)}
-	return f
+	return f+",scale='min(1280,iw)':-2"
 }
 func previewMode(o Options)string{
 	if previewGPU(o){return "D3D11VA (проверка)"}

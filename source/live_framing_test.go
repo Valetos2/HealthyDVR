@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 )
@@ -107,4 +109,18 @@ func TestLiveFramingDiagnosticBound(t *testing.T) {
 	if count != 3 {
 		t.Fatalf("expected 3 samples, got %d", count)
 	}
+}
+
+func TestProtocolResearchFilesBound(t *testing.T){
+	enabled:=&atomic.Bool{};enabled.Store(true)
+	l:=&logger{enabled:enabled,folder:t.TempDir()};defer l.close()
+	for i:=0;i<12;i++{
+		data:=bytes.Join([][]byte{{1,2,3,byte(i%10)},testLivePacket(1,0x65),testLivePacket(2,0x61)},nil)
+		f:=newLiveFramer(bytes.NewReader(data),l);f.research=true;f.remember(make([]byte,liveResyncLimit+10))
+		if _,_,err:=f.next(64);err!=nil{t.Fatal(err)}
+	}
+	matches,e:=filepath.Glob(filepath.Join(l.folder,"research-*.json"))
+	if e!=nil||len(matches)!=8{t.Fatal(matches,e)}
+	for _,p:=range matches{st,e:=os.Stat(p);if e!=nil||st.Size()>4*liveResyncLimit+4096{t.Fatal("unbounded file",p,e)}}
+	for _,e:=range l.snapshot(){if e.Event=="packet.research"{if _,ok:=e.Data.(map[string]any)["before_hex"];ok{t.Fatal("binary leaked into status")}}}
 }

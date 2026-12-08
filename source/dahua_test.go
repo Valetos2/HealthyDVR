@@ -127,3 +127,23 @@ func TestDahuaVendorControl(t *testing.T){
 	if n!=3||!strings.Contains(string(b),"method=3")||strings.Contains(string(b),"Range:"){t.Fatal(string(b))}
 	if dahuaMediaKeepInterval!=40*time.Second{t.Fatal("wrong vendor interval")}
 }
+
+func TestDahuaEmptyDayCodeRequiresBitmap(t *testing.T){
+	for _,tc:=range []struct{name string;bitmap int;calendarOK,empty bool}{{"empty",510,true,true},{"recorded",1022,true,false},{"calendar error",0,false,false}}{
+		t.Run(tc.name,func(t *testing.T){
+			srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+				var q struct{Method string}
+				_ =json.NewDecoder(r.Body).Decode(&q)
+				switch q.Method{
+				case "mediaFileFind.factory.create","workDirectory.factory.instance":fmt.Fprint(w,"{\"result\":11}")
+				case "mediaFileFind.findFile":fmt.Fprint(w,"{\"result\":false,\"error\":{\"code\":285409284}}")
+				case "workDirectory.getBitmapEx":if tc.calendarOK{fmt.Fprintf(w,"{\"result\":true,\"params\":{\"bitmap\":%d}}",tc.bitmap)}else{fmt.Fprint(w,"{\"result\":false}")}
+				default:fmt.Fprint(w,"{\"result\":true}")
+				}
+			}));defer srv.Close()
+			u,_:=url.Parse(srv.URL);d:=newDahuaClient(u);defer d.http.CloseIdleConnections()
+			v,e:=d.records(context.Background(),1,time.Date(2026,12,9,0,0,0,0,time.UTC))
+			if tc.empty{if e!=nil||v==nil||len(v)!=0{t.Fatal(v,e)}}else if e==nil{t.Fatal("unconfirmed empty day")}
+		})
+	}
+}
