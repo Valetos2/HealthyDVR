@@ -14,7 +14,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -22,7 +24,7 @@ import (
 )
 
 const dahuaMaxMessage=8<<20
-type dahuaWS struct{conn net.Conn;r *bufio.Reader;mu sync.Mutex}
+type dahuaWS struct{conn net.Conn;r *bufio.Reader;mu sync.Mutex; onPong func()}
 func dialDahuaWS(ctx context.Context,u *url.URL,cookie string)(*dahuaWS,error){
 	host:=u.Host;if u.Port()==""{host=net.JoinHostPort(u.Hostname(),"80")}
 	conn,e:=(&net.Dialer{Timeout:8*time.Second}).DialContext(ctx,"tcp",host)
@@ -68,7 +70,7 @@ func (w *dahuaWS) read()([]byte,error){
 		b:=make([]byte,int(n));if _,e:=io.ReadFull(w.r,b);e!=nil{return nil,e}
 		switch op{case 8:return nil,io.EOF
 		case 9:if e:=w.send(10,b);e!=nil{return nil,e};continue
-		case 10:continue
+		case 10:if w.onPong!=nil{w.onPong()};continue
 		case 1,2:if started{return nil,errors.New("Dahua WebSocket: interrupted message")};started=true
 		case 0:if !started{return nil,errors.New("Dahua WebSocket: unexpected continuation")}
 		default:return nil,errors.New("Dahua WebSocket: unsupported opcode")}
@@ -114,7 +116,21 @@ func startDahuaMedia(ctx context.Context,d *dahuaClient,o Options,l *logger)(*da
 	ok=true;return w,nil
 }
 // XAV: '$', channel byte, big-endian uint32 payload length, complete DHAV frame.
-type dahuaMedia struct{pending []byte}
+type dahuaMedia struct{
+	pending []byte
+	video, audio, other int64
+	onAudio func([]byte)
+	onFrame func(byte,int)
+}
+// Only decode the observed mono G.711 A-law/8000 Hz extension. Never
+// interpret unknown audio codecs as G.711. The browser decodes A-law.
+func dahuaALaw(frame []byte) []byte {
+	if len(frame)<36 || frame[4]!=0xf0 {return nil}
+	ext:=int(frame[22])
+	if ext<4 || 24+ext>len(frame)-8 {return nil}
+	if !bytes.Equal(frame[24:28],[]byte{0x83,1,0x0e,2}) {return nil}
+	return frame[24+ext:len(frame)-8]
+}
 func (m *dahuaMedia) consume(b []byte,out io.Writer)(int64,int64,error){
 	if len(m.pending)+len(b)>2*dahuaMaxMessage{return 0,0,errors.New("Dahua media: oversized pending buffer")}
 	m.pending=append(m.pending,b...);var count,total int64
@@ -124,14 +140,62 @@ func (m *dahuaMedia) consume(b []byte,out io.Writer)(int64,int64,error){
 		if len(p)<6+n{break}
 		frame:=p[6:6+n]
 		if !bytes.Equal(frame[:4],[]byte("DHAV"))||!bytes.Equal(frame[n-8:n-4],[]byte("dhav"))||binary.LittleEndian.Uint32(frame[n-4:])!=uint32(n){return total,count,errors.New("Dahua media: invalid DHAV frame")}
+		switch frame[4] {
+		case 0xfc,0xfd:m.video++
+		case 0xf0:
+			m.audio++
+			if m.onAudio!=nil {if b:=dahuaALaw(frame);len(b)>0{m.onAudio(b)}}
+		default:m.other++
+		}
+		if m.onFrame!=nil {m.onFrame(frame[4],n)}
 		if _,e:=out.Write(frame);e!=nil{return total,count,e}
 		total+=int64(n+6);count++;m.pending=p[6+n:]
 	}
 	if len(m.pending)==0{m.pending=nil};return total,count,nil
 }
-func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger)error{
+var errDahuaMediaEnded=errors.New("Dahua media connection ended")
+
+// Retry only a previously established media connection that was interrupted.
+// Never automatically retry a rejected login or a decoder/configuration error.
+func (a *app) runDahuaResilient(ctx context.Context,o Options,u *url.URL,l *logger)error {
+	retries,attempt:=0,0
+	for {
+		if ctx.Err()!=nil{return ctx.Err()}
+		start:=time.Now()
+		err:=a.runDahua(ctx,o,u,l,attempt)
+		if ctx.Err()!=nil{return ctx.Err()}
+		if !errors.Is(err,errDahuaMediaEnded){return err}
+		if time.Since(start)>=60*time.Second{retries=0}
+		if retries>=3{return err}
+		delay:=time.Duration(1<<retries)*time.Second
+		retries++;attempt++
+		l.add("WARN","dahua.reconnect",map[string]any{"attempt":attempt,"consecutive":retries,"delay_seconds":delay.Seconds(),"reason":err.Error()})
+		a.mu.Lock();a.audio=nil;a.s.State="Переподключение видеопотока…";a.s.Error="";a.mu.Unlock()
+		select{case <-ctx.Done():return ctx.Err();case <-time.After(delay):}
+	}
+}
+
+// Rate-limit identical decoder diagnostics to once per 30 seconds; retain
+// first occurrence and a count of suppressed repeats, bounded by 128 keys.
+type dahuaDecoderLog struct{last map[string]time.Time;suppressed map[string]int;overflow int}
+func (d *dahuaDecoderLog) add(l *logger,s string,now time.Time){
+	s=strings.TrimSpace(s)
+	if s==""||strings.Contains(s,"showinfo"){return}
+	if d.last==nil{d.last=map[string]time.Time{};d.suppressed=map[string]int{}}
+	last,ok:=d.last[s]
+	if !ok&&len(d.last)>=128{d.overflow++;return}
+	if ok&&now.Sub(last)<30*time.Second{d.suppressed[s]++;return}
+	l.add("DEBUG","dahua.decoder",map[string]any{"message":s,"repeated":d.suppressed[s]})
+	d.last[s]=now;delete(d.suppressed,s)
+}
+func (d *dahuaDecoderLog) flush(l *logger){
+	for s,n:=range d.suppressed{if n>0{l.add("DEBUG","dahua.decoder.repeated",map[string]any{"message":s,"count":n})}}
+	if d.overflow>0{l.add("DEBUG","dahua.decoder.suppressed_distinct",d.overflow)}
+}
+func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger,attempt int)error{
 	l.add("INFO","dahua.session.start",map[string]any{"version":version,"channel":o.Channel,"sub":o.Sub})
 	if a.ffmpeg==""{return errors.New("Dahua: FFmpeg is required")}
+	a.mu.Lock();frameBase:=a.s.Frames;a.mu.Unlock()
 	a.update(func(s *Stats){s.State="Dahua: авторизация";s.Codec="auto (DHAV)"})
 	d:=newDahuaClient(u);defer d.http.CloseIdleConnections()
 	if e:=d.login(ctx,o.User,o.Password);e!=nil{return e};defer d.close()
@@ -139,13 +203,21 @@ func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger)error{
 	w,e:=startDahuaMedia(ctx,d,o,l);o.Password="";if e!=nil{return e}
 	defer w.conn.Close()
 	stop:=context.AfterFunc(ctx,func(){w.conn.Close()});defer stop()
-	keepCtx,keepCancel:=context.WithCancel(ctx);keepDone:=make(chan struct{})
-	go func(){defer close(keepDone);t:=time.NewTicker(25*time.Second);defer t.Stop()
+	keepCtx,keepCancel:=context.WithCancel(ctx)
+	var keepWG sync.WaitGroup;keepWG.Add(2)
+	w.onPong=func(){l.add("DEBUG","dahua.ws.pong",nil)}
+	go func(){defer keepWG.Done();t:=time.NewTicker(25*time.Second);defer t.Stop()
 		for{select{case <-keepCtx.Done():return;case <-t.C:
-			if _,e:=d.call(keepCtx,"global.keepAlive",map[string]any{"timeout":300,"active":true},nil);e!=nil{l.add("WARN","dahua.keepalive",e.Error())}
+			if _,e:=d.call(keepCtx,"global.keepAlive",map[string]any{"timeout":300,"active":true},nil);e!=nil{l.add("WARN","dahua.keepalive",e.Error())}else{l.add("DEBUG","dahua.keepalive.ok",nil)}
 		}}
 	}()
-	defer func(){keepCancel();<-keepDone}()
+	go func(){defer keepWG.Done();t:=time.NewTicker(20*time.Second);defer t.Stop()
+		for{select{case <-keepCtx.Done():return;case <-t.C:
+			if e:=w.send(9,nil);e!=nil{l.add("WARN","dahua.ws.ping_failed",e.Error());w.conn.Close();return}
+			l.add("DEBUG","dahua.ws.ping",nil)
+		}}
+	}()
+	defer func(){keepCancel();w.conn.Close();keepWG.Wait()}()
 	dctx,dcancel:=context.WithCancel(ctx);defer dcancel()
 	cmd:=exec.CommandContext(dctx,a.ffmpeg,"-hide_banner","-loglevel","info","-nostdin","-fflags","+discardcorrupt","-probesize","1048576","-analyzeduration","1000000","-f","dhav","-i","pipe:0","-map","0:v:0","-an","-vf","showinfo=checksum=0,scale='min(1280,iw)':-2","-fps_mode","passthrough","-c:v","mjpeg","-q:v","5","-f","image2pipe","pipe:1")
 	configureCommand(cmd)
@@ -153,14 +225,32 @@ func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger)error{
 	if e=cmd.Start();e!=nil{return e}
 	var wg sync.WaitGroup;wg.Add(2)
 	go func(){defer wg.Done();jpegFrames(stdout,a,l);w.conn.Close()}()
-	go func(){defer wg.Done();sc:=bufio.NewScanner(stderr);sc.Split(splitFFmpeg);for sc.Scan(){if v,ok:=parsePictureInfo(sc.Text());ok{a.update(func(s *Stats){s.SourceWidth=v.Width;s.SourceHeight=v.Height;s.SARNum=v.SARNum;s.SARDen=v.SARDen})}else if !strings.Contains(sc.Text(),"showinfo"){l.add("DEBUG","dahua.decoder",sc.Text())}}}()
+	go func(){defer wg.Done();var diag dahuaDecoderLog;defer diag.flush(l);sc:=bufio.NewScanner(stderr);sc.Split(splitFFmpeg);for sc.Scan(){if v,ok:=parsePictureInfo(sc.Text());ok{a.update(func(s *Stats){s.SourceWidth=v.Width;s.SourceHeight=v.Height;s.SARNum=v.SARNum;s.SARDen=v.SARDen})}else{diag.add(l,sc.Text(),time.Now())}}}()
 	defer func(){stdin.Close();dcancel();wg.Wait();_ =cmd.Wait()}()
 	a.update(func(s *Stats){s.State="Dahua: приём видео"})
-	var media dahuaMedia;start,last:=time.Now(),time.Now();var total,packets int64
+	var out io.Writer=stdin
+	if o.Raw {
+		raw,e:=os.Create(filepath.Join(l.folder,fmt.Sprintf("dahua-%d.dav",attempt)))
+		if e!=nil{return e}
+		defer raw.Close()
+		out=io.MultiWriter(stdin,&limitedWriter{w:raw,max:rawLimit,l:l})
+	}
+	media:=dahuaMedia{onAudio:a.addAudio}
+	var traced int
+	if o.Trace {media.onFrame=func(typ byte,n int){if traced<200000{traced++;l.add("TRACE","dahua.frame",map[string]any{"type":fmt.Sprintf("%02x",typ),"size":n})}}}
+	start,last:=time.Now(),time.Now();var total,packets int64
+	report:=func(){elapsed:=time.Since(start).Seconds();if elapsed<=0{return};a.update(func(s *Stats){s.Bytes=total;s.Packets=packets;s.Video=media.video;s.Audio=media.audio;s.Other=media.other;s.Elapsed=elapsed;s.Kbps=float64(total)*8/1000/elapsed;s.FPS=float64(s.Frames-frameBase)/elapsed})}
+	defer report()
 	for{
-		b,e:=w.read();if e!=nil{return fmt.Errorf("Dahua media connection ended: %w",e)}
+		b,e:=w.read();if e!=nil{
+			var ne net.Error
+			if errors.Is(e,io.EOF)||errors.Is(e,io.ErrUnexpectedEOF)||errors.Is(e,net.ErrClosed)||(errors.As(e,&ne)&&ne.Timeout()){
+				return fmt.Errorf("%w: %v",errDahuaMediaEnded,e)
+			}
+			return fmt.Errorf("Dahua media: %w",e)
+		}
 		if bytes.HasPrefix(b,[]byte("HTTP/1.")){l.add("DEBUG","dahua.media.control","HTTP reply");continue}
-		n,c,e:=media.consume(b,stdin);if e!=nil{return e};total+=n;packets+=c
-		if time.Since(last)>=time.Second{elapsed:=time.Since(start).Seconds();a.update(func(s *Stats){s.Bytes=total;s.Packets=packets;s.Elapsed=elapsed;s.Kbps=float64(total)*8/1000/elapsed;s.FPS=float64(s.Frames)/elapsed});last=time.Now()}
+		n,c,e:=media.consume(b,out);if e!=nil{return e};total+=n;packets+=c
+		if time.Since(last)>=time.Second{report();last=time.Now()}
 	}
 }

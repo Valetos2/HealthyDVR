@@ -31,7 +31,7 @@ import (
 //go:embed ui.html
 var page string
 
-const version = "0.1.0"
+const version = "0.1.1"
 const maxChannels = 32
 const rawLimit = 256 * 1024 * 1024
 
@@ -690,7 +690,7 @@ func (a *app) run(ctx context.Context, o Options, u *url.URL, l *logger) {
 		}
 	}
 	if o.Vendor == "dahua" {
-		if err := a.runDahua(ctx, o, u, l); err != nil { fail(err) }
+		if err := a.runDahuaResilient(ctx, o, u, l); err != nil { fail(err) }
 		return
 	}
 	for attempt := 0; ; attempt++ {
@@ -892,8 +892,8 @@ func (a *app) runAttempt(ctx context.Context, o Options, u *url.URL, l *logger, 
 								s.SARNum = v.SARNum
 								s.SARDen = v.SARDen
 							})
-						} else if !strings.Contains(sc.Text(), "showinfo") {
-							l.add("DEBUG", "decoder.stderr", sc.Text())
+						} else if line := strings.TrimSpace(sc.Text()); line != "" && !strings.Contains(line, "showinfo") {
+							l.add("DEBUG", "decoder.stderr", line)
 						}
 					}
 				}()
@@ -1026,7 +1026,7 @@ func (a *app) begin(o Options) error {
 	if a.s.Running {
 		return errors.New("Сначала остановите текущий сеанс")
 	}
-	folder := filepath.Join(a.root, "logs", time.Now().Format("20060102-150405.000")+fmt.Sprintf("-slot%d", a.slotID))
+	folder := filepath.Join(a.root, "logs", time.Now().Format("2006-01-02_150405.000")+fmt.Sprintf("-slot%d", a.slotID))
 	if o.Raw {
 		if e = os.MkdirAll(folder, 0700); e != nil {
 			return e
@@ -1303,7 +1303,7 @@ func (a *app) addAudio(b []byte) {
 	}
 }
 func (a *app) newLogger(prefix string) (*logger, error) {
-	folder := filepath.Join(a.root, "logs", time.Now().Format("20060102-150405.000")+fmt.Sprintf("-%s-slot%d", prefix, a.slotID))
+	folder := filepath.Join(a.root, "logs", time.Now().Format("2006-01-02_150405.000")+fmt.Sprintf("-%s-slot%d", prefix, a.slotID))
 	l := &logger{folder: folder}
 	if a.settings != nil {
 		l.enabled = &a.settings.logging

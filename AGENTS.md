@@ -1,6 +1,6 @@
 # HealthyDVR — developer / AI handoff
 
-Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.1.0 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
+Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.1.1 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
 
 ## Architecture
 
@@ -26,4 +26,4 @@ Use `cd source && go test ./...` with FFmpeg available where possible, extract i
 
 - Earliest archive search uses recent-first disjoint expanding ranges, saved hints and an isolated epoch-day probe; never stop at a gap. Releases are built by GitHub Actions; do not transfer binary data through AI context.
 
-Dahua is explicitly opt-in: dahua.go implements RPC2 Default login and read-only archive indexing, dahua_live.go implements HTTP Digest over WebSocket and bounded XAV/DHAV framing. No live device verification yet. Do not send unsupported archive playback/export requests or pretend audio works. Keep test builds as Actions artifacts, not stable releases. Prefer a protocol adapter interface before adding another vendor. Add profiles only with a deliberate credential-storage policy (no plaintext password in settings). Prefer synthetic fixtures before using any device data. Do not silently relax validation to make a test pass.
+Dahua is explicitly opt-in: dahua.go implements RPC2 Default login and read-only archive indexing, dahua_live.go implements HTTP Digest over WebSocket and bounded XAV/DHAV framing. Live video and index verified by owner on DHI-NVR4116HS-4KS3. Experimental mono 8 kHz A-law is accepted only with observed extension; WebSocket Ping and bounded reconnect are not yet verified on hardware. Do not send unsupported archive playback/export requests. Keep test builds as Actions artifacts, not stable releases. Prefer a protocol adapter interface before adding another vendor. Add profiles only with a deliberate credential-storage policy (no plaintext password in settings). Prefer synthetic fixtures before using any device data. Do not silently relax validation to make a test pass.

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "HealthyDVR",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "LicenseRef-HealthyDVR-Free-Distribution-1.0",
   "repository": "https://github.com/Valetos2/HealthyDVR",
   "branches": {
@@ -94,11 +94,12 @@
       "live": "HTTP Digest over /httpprivateoverwebsocket; XAV/DHAV",
       "archive_index": "RPC2 workDirectory.getBitmapEx and mediaFileFind",
       "unimplemented": [
-        "audio output",
         "archive playback",
         "export",
         "automatic vendor detection"
-      ]
+      ],
+      "audio": "experimental G.711 A-law mono 8000 Hz, observed 0x83 extension",
+      "keepalive": "RPC 25s + experimental WS Ping 20s; bounded reconnect"
     }
   },
   "local_api": {

@@ -148,10 +148,15 @@ func (a *app) serveDahuaIndex(w http.ResponseWriter,r *http.Request){
 	day,e:=time.Parse("2006-01-02",o.Day)
 	if e!=nil||day.Year()<1970||day.Year()>2100{reply(map[string]string{"error":"Invalid archive day"});return}
 	ctx,cancel:=context.WithTimeout(r.Context(),60*time.Second);defer cancel()
+	l,e:=a.newLogger("dahua-index");if e!=nil{reply(map[string]string{"error":e.Error()});return};defer l.close()
+	l.add("INFO","dahua.index.start",map[string]any{"channel":o.Channel,"day":o.Day})
 	d:=newDahuaClient(u);defer d.http.CloseIdleConnections()
-	if e=d.login(ctx,o.User,o.Password);e!=nil{reply(map[string]string{"error":e.Error()});return}
+	fail:=func(e error){l.add("WARN","dahua.index.error",e.Error());reply(map[string]string{"error":e.Error()})}
+	if e=d.login(ctx,o.User,o.Password);e!=nil{fail(e);return}
 	defer d.close()
-	days,e:=d.calendar(ctx,o.Channel,day);if e!=nil{reply(map[string]string{"error":e.Error()});return}
-	spans,e:=d.records(ctx,o.Channel,day);if e!=nil{reply(map[string]string{"error":e.Error()});return}
+	days,e:=d.calendar(ctx,o.Channel,day);if e!=nil{fail(e);return}
+	spans,e:=d.records(ctx,o.Channel,day);if e!=nil{fail(e);return}
+	recorded:=0;for _,x:=range days{if x.Recorded{recorded++}}
+	l.add("INFO","dahua.index.done",map[string]any{"channel":o.Channel,"day":o.Day,"recorded_days":recorded,"intervals":len(spans)})
 	reply(map[string]any{"days":days,"records":spans})
 }

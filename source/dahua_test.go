@@ -58,3 +58,32 @@ func TestDahuaMediaSplit(t *testing.T){
 	if !bytes.Equal(out.Bytes(),f){t.Fatal("incorrect DAV extraction")}
 	b[0]=0;if _,_,e:=m.consume(b,&out);e==nil{t.Fatal("bad wrapper accepted")}
 }
+
+func TestDahuaAudioAndStats(t *testing.T){
+	f:=make([]byte,24+16+3+8)
+	copy(f,"DHAV");f[4]=0xf0;f[22]=16
+	copy(f[24:],[]byte{0x83,1,0x0e,2})
+	copy(f[40:],[]byte{0xd5,0x55,0x80})
+	binary.LittleEndian.PutUint32(f[12:],uint32(len(f)))
+	copy(f[len(f)-8:],"dhav");binary.LittleEndian.PutUint32(f[len(f)-4:],uint32(len(f)))
+	b:=make([]byte,6);b[0]=0x24;binary.BigEndian.PutUint32(b[2:],uint32(len(f)));b=append(b,f...)
+	var out, audio bytes.Buffer
+	m:=dahuaMedia{onAudio:func(b []byte){audio.Write(b)}}
+	if _,_,e:=m.consume(b,&out);e!=nil{t.Fatal(e)}
+	if m.audio!=1||m.video!=0||!bytes.Equal(audio.Bytes(),[]byte{0xd5,0x55,0x80}){t.Fatal("wrong A-law extraction")}
+	f[26]=0x0c
+	if dahuaALaw(f)!=nil{t.Fatal("unsupported audio accepted")}
+}
+func TestDahuaDecoderLogDedup(t *testing.T){
+	l:=&logger{};var d dahuaDecoderLog
+	now:=time.Now()
+	d.add(l,"   ",now)
+	d.add(l,"Unknown type: B8",now)
+	d.add(l,"Unknown type: B8",now.Add(time.Second))
+	d.add(l,"Unknown type: B8",now.Add(31*time.Second))
+	d.add(l,"Unknown type: B8",now.Add(32*time.Second))
+	d.flush(l)
+	events:=l.snapshot()
+	if len(events)!=3{t.Fatalf("expected 3 diagnostics, got %d",len(events))}
+	if events[1].Data.(map[string]any)["repeated"]!=1||events[2].Data.(map[string]any)["count"]!=1{t.Fatal("incorrect suppression count")}
+}
