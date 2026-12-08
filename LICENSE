@@ -1,21 +1,15 @@
-MIT License
+HealthyDVR Free Distribution License 1.0
 
 Copyright (c) 2026 Valet2
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to use the Software for any purpose, including commercial and internal business use, and to copy, modify, merge, publish and distribute the Software and modified versions, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. No sale. Without separate written permission from the copyright holder, no fee or other consideration may be required for obtaining the Software or a modified version, for a software license, activation key, access to the Software, or unlocking its functionality. The Software must not be offered as a separately priced paid option, directly or indirectly.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. Services and equipment. Charging for hardware, installation, configuration, integration, training, maintenance and support is permitted, including supplying the Software at no additional charge as part of a paid surveillance system. Such charges must be for genuine equipment or services and must not disguise a charge for the Software itself. Recipients must be informed that the Software is available free of charge.
+
+3. Notices. The copyright notice, this license and the statement that the Software is distributed free of charge must be retained in all copies or substantial portions of the Software, including modified versions. Existing user-visible author and free-distribution notices must be retained in distributed versions. Modified versions must not misrepresent their authorship or imply endorsement by the original author.
+
+4. Prior releases. This license applies to versions and changes released under it. It does not revoke permissions previously granted under the MIT License, including for HealthyDVR 0.0.7 and earlier releases as originally published. Third-party components remain subject to their own licenses.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

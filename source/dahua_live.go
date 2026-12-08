@@ -1,0 +1,166 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os/exec"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+const dahuaMaxMessage=8<<20
+type dahuaWS struct{conn net.Conn;r *bufio.Reader;mu sync.Mutex}
+func dialDahuaWS(ctx context.Context,u *url.URL,cookie string)(*dahuaWS,error){
+	host:=u.Host;if u.Port()==""{host=net.JoinHostPort(u.Hostname(),"80")}
+	conn,e:=(&net.Dialer{Timeout:8*time.Second}).DialContext(ctx,"tcp",host)
+	if e!=nil{return nil,errors.New("Dahua WebSocket: connect failed")}
+	ok:=false;defer func(){if !ok{conn.Close()}}()
+	stop:=context.AfterFunc(ctx,func(){conn.Close()});defer stop()
+	_ =conn.SetDeadline(time.Now().Add(12*time.Second))
+	var nonce [16]byte;if _,e=rand.Read(nonce[:]);e!=nil{return nil,e}
+	key:=base64.StdEncoding.EncodeToString(nonce[:])
+	req,e:=http.NewRequest("GET",u.String()+"/httpprivateoverwebsocket",nil);if e!=nil{return nil,e}
+	req.Header.Set("Connection","Upgrade");req.Header.Set("Upgrade","websocket")
+	req.Header.Set("Sec-WebSocket-Version","13");req.Header.Set("Sec-WebSocket-Key",key)
+	req.Header.Set("Origin",u.String());req.AddCookie(&http.Cookie{Name:"WebClientHttpSessionID",Value:cookie})
+	if e=req.Write(conn);e!=nil{return nil,errors.New("Dahua WebSocket: upgrade write failed")}
+	br:=bufio.NewReader(conn)
+	res,e:=http.ReadResponse(br,req);if e!=nil{return nil,errors.New("Dahua WebSocket: invalid upgrade response")}
+	hash:=sha1.Sum([]byte(key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+	if res.StatusCode!=101||!strings.EqualFold(res.Header.Get("Upgrade"),"websocket")||res.Header.Get("Sec-WebSocket-Accept")!=base64.StdEncoding.EncodeToString(hash[:])||res.Header.Get("Sec-WebSocket-Extensions")!=""{return nil,fmt.Errorf("Dahua WebSocket: upgrade rejected (HTTP %d)",res.StatusCode)}
+	_ =conn.SetDeadline(time.Time{});ok=true;return &dahuaWS{conn:conn,r:br},nil
+}
+func (w *dahuaWS) send(op byte,b []byte)error{
+	w.mu.Lock();defer w.mu.Unlock()
+	_ =w.conn.SetWriteDeadline(time.Now().Add(5*time.Second));defer w.conn.SetWriteDeadline(time.Time{})
+	if len(b)>65535{return errors.New("Dahua WebSocket: outgoing message too large")}
+	header:=[]byte{0x80|op,0x80}
+	if len(b)<126{header[1]|=byte(len(b))}else{header[1]|=126;header=append(header,byte(len(b)>>8),byte(len(b)))}
+	var mask [4]byte;if _,e:=rand.Read(mask[:]);e!=nil{return e}
+	header=append(header,mask[:]...);for i,x:=range b{header=append(header,x^mask[i&3])}
+	_,e:=io.Copy(w.conn,bytes.NewReader(header));return e
+}
+func (w *dahuaWS) read()([]byte,error){
+	var msg []byte;started:=false
+	for{
+		_ =w.conn.SetReadDeadline(time.Now().Add(20*time.Second))
+		var h [2]byte;if _,e:=io.ReadFull(w.r,h[:]);e!=nil{return nil,e}
+		fin:=h[0]&0x80!=0;op:=h[0]&15
+		if h[0]&0x70!=0||h[1]&0x80!=0{return nil,errors.New("Dahua WebSocket: unexpected flags")}
+		n:=uint64(h[1]&127)
+		switch n{case 126:var b [2]byte;if _,e:=io.ReadFull(w.r,b[:]);e!=nil{return nil,e};n=uint64(binary.BigEndian.Uint16(b[:]))
+		case 127:var b [8]byte;if _,e:=io.ReadFull(w.r,b[:]);e!=nil{return nil,e};n=binary.BigEndian.Uint64(b[:])}
+		if n>dahuaMaxMessage||uint64(len(msg))+n>dahuaMaxMessage{return nil,errors.New("Dahua WebSocket: oversized message")}
+		if op>=8&&(!fin||n>125){return nil,errors.New("Dahua WebSocket: invalid control frame")}
+		b:=make([]byte,int(n));if _,e:=io.ReadFull(w.r,b);e!=nil{return nil,e}
+		switch op{case 8:return nil,io.EOF
+		case 9:if e:=w.send(10,b);e!=nil{return nil,e};continue
+		case 10:continue
+		case 1,2:if started{return nil,errors.New("Dahua WebSocket: interrupted message")};started=true
+		case 0:if !started{return nil,errors.New("Dahua WebSocket: unexpected continuation")}
+		default:return nil,errors.New("Dahua WebSocket: unsupported opcode")}
+		msg=append(msg,b...);if fin{return msg,nil}
+	}
+}
+var dahuaRealm=regexp.MustCompile("(?i)realm=\"([^\"\r\n]+)\"")
+var dahuaNonce=regexp.MustCompile("(?i)nonce=\"([^\"\r\n]+)\"")
+func dahuaDigest(user,password,uri,challenge string)(string,error){
+	realm,nonce:=dahuaRealm.FindStringSubmatch(challenge),dahuaNonce.FindStringSubmatch(challenge)
+	if len(realm)!=2||len(nonce)!=2||strings.ContainsAny(user,"\"\r\n\\")||strings.ContainsAny(realm[1]+nonce[1],"\\"){return "",errors.New("Dahua live: unsupported HTTP Digest challenge")}
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(challenge)),"digest ")||strings.Contains(strings.ToLower(challenge),"qop="){return "",errors.New("Dahua live: unsupported Digest variant")}
+	h1:=dahuaMD5(user+":"+realm[1]+":"+password);h2:=dahuaMD5("GET:"+uri);h:=dahuaMD5(h1+":"+nonce[1]+":"+h2)
+	return fmt.Sprintf("Digest username=\"%s\", realm=\"%s\", nonce=\"%s\", uri=\"%s\", response=\"%s\"",user,realm[1],nonce[1],uri,h),nil
+}
+func dahuaRequest(host,uri,auth string,seq,method int)[]byte{
+	a:="";if auth!=""{a="Authorization: "+auth+"\r\n"}
+	return []byte(fmt.Sprintf("GET %s&method=%d HTTP/1.1\r\nAccept-Sdp: Private\r\n%sConnection: keep-alive\r\nCseq: %d\r\nHost: %s\r\nRange: npt=0.000000-\r\n\r\n",uri,method,a,seq,host))
+}
+func dahuaHTTPMessage(b []byte)(*http.Response,error){
+	if !bytes.HasPrefix(b,[]byte("HTTP/1.")){return nil,errors.New("Dahua live: expected HTTP reply inside WebSocket")}
+	res,e:=http.ReadResponse(bufio.NewReader(bytes.NewReader(b)),&http.Request{Method:"GET"})
+	if e!=nil{return nil,errors.New("Dahua live: invalid inner HTTP reply")}
+	return res,nil
+}
+func startDahuaMedia(ctx context.Context,d *dahuaClient,o Options,l *logger)(*dahuaWS,error){
+	w,e:=dialDahuaWS(ctx,d.u,d.cookie);if e!=nil{return nil,e}
+	ok:=false;defer func(){if !ok{w.conn.Close()}}()
+	stop:=context.AfterFunc(ctx,func(){w.conn.Close()});defer stop()
+	sub:=0;if o.Sub{sub=1}
+	uri:=fmt.Sprintf("/live/realmonitor.xav?channel=%d&subtype=%d",o.Channel,sub)
+	if e=w.send(2,dahuaRequest(d.u.Host,uri,"",0,0));e!=nil{return nil,e}
+	b,e:=w.read();if e!=nil{return nil,e}
+	res,e:=dahuaHTTPMessage(b);if e!=nil{return nil,e}
+	if res.StatusCode==401{
+		auth,e:=dahuaDigest(o.User,o.Password,uri,res.Header.Get("WWW-Authenticate"));if e!=nil{return nil,e}
+		if e=w.send(2,dahuaRequest(d.u.Host,uri,auth,1,0));e!=nil{return nil,e}
+		b,e=w.read();if e!=nil{return nil,e}
+		res,e=dahuaHTTPMessage(b);if e!=nil{return nil,e}
+	}
+	if res.StatusCode!=200||!strings.Contains(strings.ToLower(res.Header.Get("Content-Type")),"video/x-xav"){return nil,fmt.Errorf("Dahua live: stream rejected (HTTP %d)",res.StatusCode)}
+	l.add("INFO","dahua.live.connected",map[string]any{"channel":o.Channel,"sub":o.Sub,"content_type":"video/x-xav"})
+	ok=true;return w,nil
+}
+// XAV: '$', channel byte, big-endian uint32 payload length, complete DHAV frame.
+type dahuaMedia struct{pending []byte}
+func (m *dahuaMedia) consume(b []byte,out io.Writer)(int64,int64,error){
+	if len(m.pending)+len(b)>2*dahuaMaxMessage{return 0,0,errors.New("Dahua media: oversized pending buffer")}
+	m.pending=append(m.pending,b...);var count,total int64
+	for len(m.pending)>=6{
+		p:=m.pending;if p[0]!=0x24{return total,count,errors.New("Dahua media: unknown wrapper")}
+		n:=int(binary.BigEndian.Uint32(p[2:6]));if n<24||n>dahuaMaxMessage{return total,count,errors.New("Dahua media: invalid block length")}
+		if len(p)<6+n{break}
+		frame:=p[6:6+n]
+		if !bytes.Equal(frame[:4],[]byte("DHAV"))||!bytes.Equal(frame[n-8:n-4],[]byte("dhav"))||binary.LittleEndian.Uint32(frame[n-4:])!=uint32(n){return total,count,errors.New("Dahua media: invalid DHAV frame")}
+		if _,e:=out.Write(frame);e!=nil{return total,count,e}
+		total+=int64(n+6);count++;m.pending=p[6+n:]
+	}
+	if len(m.pending)==0{m.pending=nil};return total,count,nil
+}
+func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger)error{
+	l.add("INFO","dahua.session.start",map[string]any{"version":version,"channel":o.Channel,"sub":o.Sub})
+	if a.ffmpeg==""{return errors.New("Dahua: FFmpeg is required")}
+	a.update(func(s *Stats){s.State="Dahua: авторизация";s.Codec="auto (DHAV)"})
+	d:=newDahuaClient(u);defer d.http.CloseIdleConnections()
+	if e:=d.login(ctx,o.User,o.Password);e!=nil{return e};defer d.close()
+	a.update(func(s *Stats){s.State="Dahua: подключение WebSocket"})
+	w,e:=startDahuaMedia(ctx,d,o,l);o.Password="";if e!=nil{return e}
+	defer w.conn.Close()
+	stop:=context.AfterFunc(ctx,func(){w.conn.Close()});defer stop()
+	keepCtx,keepCancel:=context.WithCancel(ctx);keepDone:=make(chan struct{})
+	go func(){defer close(keepDone);t:=time.NewTicker(25*time.Second);defer t.Stop()
+		for{select{case <-keepCtx.Done():return;case <-t.C:
+			if _,e:=d.call(keepCtx,"global.keepAlive",map[string]any{"timeout":300,"active":true},nil);e!=nil{l.add("WARN","dahua.keepalive",e.Error())}
+		}}
+	}()
+	defer func(){keepCancel();<-keepDone}()
+	dctx,dcancel:=context.WithCancel(ctx);defer dcancel()
+	cmd:=exec.CommandContext(dctx,a.ffmpeg,"-hide_banner","-loglevel","info","-nostdin","-fflags","+discardcorrupt","-probesize","1048576","-analyzeduration","1000000","-f","dhav","-i","pipe:0","-map","0:v:0","-an","-vf","showinfo=checksum=0,scale='min(1280,iw)':-2","-fps_mode","passthrough","-c:v","mjpeg","-q:v","5","-f","image2pipe","pipe:1")
+	configureCommand(cmd)
+	stdin,e:=cmd.StdinPipe();if e!=nil{return e};stdout,e:=cmd.StdoutPipe();if e!=nil{return e};stderr,e:=cmd.StderrPipe();if e!=nil{return e}
+	if e=cmd.Start();e!=nil{return e}
+	var wg sync.WaitGroup;wg.Add(2)
+	go func(){defer wg.Done();jpegFrames(stdout,a,l);w.conn.Close()}()
+	go func(){defer wg.Done();sc:=bufio.NewScanner(stderr);sc.Split(splitFFmpeg);for sc.Scan(){if v,ok:=parsePictureInfo(sc.Text());ok{a.update(func(s *Stats){s.SourceWidth=v.Width;s.SourceHeight=v.Height;s.SARNum=v.SARNum;s.SARDen=v.SARDen})}else if !strings.Contains(sc.Text(),"showinfo"){l.add("DEBUG","dahua.decoder",sc.Text())}}}()
+	defer func(){stdin.Close();dcancel();wg.Wait();_ =cmd.Wait()}()
+	a.update(func(s *Stats){s.State="Dahua: приём видео"})
+	var media dahuaMedia;start,last:=time.Now(),time.Now();var total,packets int64
+	for{
+		b,e:=w.read();if e!=nil{return fmt.Errorf("Dahua media connection ended: %w",e)}
+		if bytes.HasPrefix(b,[]byte("HTTP/1.")){l.add("DEBUG","dahua.media.control","HTTP reply");continue}
+		n,c,e:=media.consume(b,stdin);if e!=nil{return e};total+=n;packets+=c
+		if time.Since(last)>=time.Second{elapsed:=time.Since(start).Seconds();a.update(func(s *Stats){s.Bytes=total;s.Packets=packets;s.Elapsed=elapsed;s.Kbps=float64(total)*8/1000/elapsed;s.FPS=float64(s.Frames)/elapsed});last=time.Now()}
+	}
+}

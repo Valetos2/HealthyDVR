@@ -1,20 +1,22 @@
-# Runtime data
+# Local secrets, captured traffic, recordings and generated distributions
 settings.json
 settings-*.tmp
-instance.json
-startup-error.txt
 logs/
 exports/
+startup-error.txt
 *.har
 *.pcap
 *.pcapng
-*.imkh
-*.hevc
-*.h264
-*.ps
+*.scp
 *.raw
+*.ps
+*.h264
+*.hevc
 *.mp4
-*.7z
-*.zip
+*.mkv
 *.exe
-Bridge-linux
+*.zip
+*.7z
+*.log
+__pycache__/
+dist/

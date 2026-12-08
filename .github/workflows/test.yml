@@ -1,0 +1,55 @@
+name: Build experimental Windows x64
+on:
+  push:
+    branches: [test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Fetch exact SHA-256 revision
+        shell: pwsh
+        run: |
+          git init --object-format=sha256
+          if ($LASTEXITCODE -ne 0) { throw 'Git initialization failed' }
+          git remote add origin "https://github.com/$env:GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin "$env:GITHUB_SHA"
+          if ($LASTEXITCODE -ne 0) { throw 'Git fetch failed' }
+          git checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0 -or (git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong revision' }
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: source/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check JavaScript
+        shell: pwsh
+        run: |
+          $html = Get-Content source/ui.html -Raw
+          [regex]::Matches($html, '(?is)<script[^>]*>(.*?)</script>') | ForEach-Object { $_.Groups[1].Value } | Set-Content "$env:RUNNER_TEMP/ui.js"
+          node --check "$env:RUNNER_TEMP/ui.js"
+          if ($LASTEXITCODE -ne 0) { throw 'JavaScript check failed' }
+      - name: Test and build
+        shell: pwsh
+        run: ./build.ps1
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = (Get-Content project.json -Raw | ConvertFrom-Json).version
+          if (!(Select-String -Path source/main.go -SimpleMatch ('const version = "' + $version + '"'))) { throw 'Version mismatch' }
+          New-Item -ItemType Directory -Force package, dist, verify | Out-Null
+          Copy-Item HealthyDVR.exe, LICENSE, LICENSE-MIT, README.md package/
+          $zip = "dist/HealthyDVR_v$($version)_TEST_Win64.zip"
+          Compress-Archive -Path package/* -DestinationPath $zip
+          Expand-Archive $zip verify
+          if ((Get-FileHash verify/HealthyDVR.exe).Hash -ne (Get-FileHash HealthyDVR.exe).Hash) { throw 'ZIP verification failed' }
+          Get-ChildItem dist/*.zip | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLower() + '  ' + $_.Name } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HealthyDVR-0.1.0-TEST-Win64
+          path: dist/
+          if-no-files-found: error
