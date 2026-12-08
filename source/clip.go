@@ -35,6 +35,11 @@ func clipTime(line string) (int, float64, bool) {
 
 const maxClipSeconds = 12
 
+// Limit simultaneous archive CGI/decoder work, including canceled clients
+// whose server-side processes are still unwinding.
+var dahuaClipSlots=make(chan struct{},2)
+var hikClipSlots=make(chan struct{},4)
+
 type clipResult struct {
 	Picture  pictureInfo `json:"picture"`
 	Frames   [][]byte    `json:"frames"`
@@ -94,6 +99,12 @@ func (a *app) archiveClip(parent context.Context, o Options) (out clipResult, er
 	if ff == "" {
 		return out, fmt.Errorf("FFmpeg не найден")
 	}
+	slots:=hikClipSlots
+	if o.Vendor=="dahua"{slots=dahuaClipSlots}
+	queueCtx,queueCancel:=context.WithTimeout(parent,35*time.Second)
+	defer queueCancel()
+	select{case slots<-struct{}{}:case <-queueCtx.Done():return out,queueCtx.Err()}
+	defer func(){<-slots}()
 	ctx, cancel := context.WithTimeout(parent, 35*time.Second)
 	defer cancel()
 	l, e := a.newLogger(fmt.Sprintf("clip-ch%d", o.Channel))
@@ -115,7 +126,7 @@ func (a *app) archiveClip(parent context.Context, o Options) (out clipResult, er
 	isDahua:=o.Vendor=="dahua"
 	if isDahua {
 		format="dhav";probeSize="1048576";analyzeDuration="1000000"
-		body,e:=dahuaArchiveOpen(ctx,u,o,from,to,l)
+		body,e:=dahuaArchiveOpenRetry(ctx,u,o,from,to,l)
 		o.Password=""
 		if e!=nil{return out,e}
 		defer body.Close()
@@ -164,7 +175,7 @@ func (a *app) archiveClip(parent context.Context, o Options) (out clipResult, er
 		rd = io.TeeReader(rd, &limitedWriter{w: f, max: rawLimit, l: l})
 	}
 	// The DVR can send faster than real time. Bound decoding to the requested clip.
-	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-loglevel", "info", "-nostats", "-nostdin", "-fflags", "+discardcorrupt", "-probesize", probeSize, "-analyzeduration", analyzeDuration, "-f", format, "-threads", "2", "-i", "pipe:0", "-map", "0:v:0", "-an", "-vf", "showinfo=checksum=0,scale='min(960,iw)':-2", "-fps_mode", "passthrough", "-t", fmt.Sprintf("%.3f", duration), "-c:v", "mjpeg", "-q:v", "6", "-threads", "1", "-f", "image2pipe", "pipe:1")
+	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-loglevel", "info", "-nostats", "-nostdin", "-filter_threads", "1", "-fflags", "+discardcorrupt", "-probesize", probeSize, "-analyzeduration", analyzeDuration, "-f", format, "-threads", previewThreads(o), "-i", "pipe:0", "-map", "0:v:0", "-an", "-vf", "showinfo=checksum=0,scale='min(960,iw)':-2", "-fps_mode", "passthrough", "-t", fmt.Sprintf("%.3f", duration), "-c:v", "mjpeg", "-q:v", "6", "-threads", "1", "-f", "image2pipe", "pipe:1")
 	configureCommand(cmd)
 	in, e := cmd.StdinPipe()
 	if e != nil {

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "HealthyDVR",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "license": "LicenseRef-HealthyDVR-Free-Distribution-1.0",
   "repository": "https://github.com/Valetos2/HealthyDVR",
   "branches": {
@@ -47,7 +47,8 @@
       "picture.go",
       "psaudio.go",
       "dahua_live.go",
-      "dahua_archive.go"
+      "dahua_archive.go",
+      "preview_decoder.go"
     ],
     "export": [
       "export.go",
@@ -145,7 +146,11 @@
     "live_framing_sample_bytes_each_side": 4096,
     "dahua_live_queue_mib": 8,
     "dahua_live_queue_frames": 256,
-    "dahua_archive_cgi_mib": 32
+    "dahua_archive_cgi_mib": 32,
+    "preview_cpu_threads_default": 2,
+    "preview_jpeg_fps_default": 10,
+    "dahua_parallel_clips": 2,
+    "hikvision_parallel_clips": 4
   },
   "tests": {
     "command": "cd source && go test ./...",
@@ -176,5 +181,10 @@
     "disk cache",
     "cross-day export"
   ],
-  "previous_release_license": "MIT (versions through 0.0.7 as originally published)"
+  "previous_release_license": "MIT (versions through 0.0.7 as originally published)",
+  "preview_decoder": {
+    "default": "cpu",
+    "hardware": "opt-in live D3D11VA NV12 actual frame test, fallback to CPU",
+    "archive": "CPU only"
+  }
 }

@@ -32,7 +32,7 @@ For local work use a fresh directory, a SHA-256-capable Git, and verify `git rev
 - Let CI build binaries. Do not send EXEs through Base64 or commit generated binaries manually. Test artifact is HealthyDVR-<version>-TEST-Win64 with the ZIP HealthyDVR_v<version>_TEST_Win64.zip inside. Stable workflow has its own release names and refuses overwriting an existing version.
 - Inspect actual failed job step/log, not just the final annotation; a deprecation warning is distinct from a compile or test failure.
 
-## Pending for the next test build: Node 24 action runtimes
+## Node 24 action runtimes — migrated in 0.1.4 TEST
 
 0.1.3 had a successful build but the runner warned about actions/setup-go@v5, actions/setup-node@v4 and actions/upload-artifact@v4, whose declared runtime is Node 20. GitHub now forces them onto Node 24. This is unrelated to Git SHA-256, and unrelated to the Node version installed for node --check.
 
@@ -41,7 +41,7 @@ Use these documented Node 24 runtime versions (not necessarily latest):
 - actions/setup-node@v4 -> @v5
 - actions/upload-artifact@v4 -> @v6 (v5 still defaulted to Node 20)
 
-Keep node-version: '22' for the actual syntax-check command unless there is a separate reason to change it. Node 24 actions require runner >= 2.327.1; use the existing hosted windows-latest runner. Verify both test and future release workflow changes, keep the explicit SHA-256 checkout. Test migration in test first. Do not suppress the warning with an environment override or weaken test/package validation. Confirm the new job completes and the annotation is gone. This migration is pending, not verified in HealthyDVR yet.
+Keep node-version: '22' for the actual syntax-check command unless there is a separate reason to change it. Node 24 actions require runner >= 2.327.1; use the existing hosted windows-latest runner. Verify both test and future release workflow changes, keep the explicit SHA-256 checkout. Test migration in test first. Do not suppress the warning with an environment override or weaken test/package validation. Confirm the new job completes and the annotation is gone. The migration is committed in 0.1.4 TEST; verify CI and absence of the annotation before promoting to main.
 
 Official references:
 - https://github.com/actions/setup-go/releases/tag/v6.0.0

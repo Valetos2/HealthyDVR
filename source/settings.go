@@ -13,6 +13,9 @@ import (
 
 type preferences struct {
 	ArchiveBounds      map[string]string `json:"archiveBounds,omitempty"`
+	Decoder            string            `json:"decoder"`
+	CPUThreads         int               `json:"cpuThreads"`
+	PreviewFPS         int               `json:"previewFPS"`
 	FPSLimit           bool              `json:"fpsLimit"`
 	FFCheckOnStart     bool              `json:"ffCheckOnStart"`
 	Logging            bool              `json:"logging"`
@@ -33,7 +36,7 @@ type settingsStore struct {
 }
 
 func loadSettings(root string) *settingsStore {
-	s := &settingsStore{path: filepath.Join(root, "settings.json"), value: preferences{FPSLimit: true, Logging: false, Codecs: map[string]string{}, Aspect: true, Layout: "3", FragmentsCollapsed: true, Aspects: map[string]bool{}}}
+	s := &settingsStore{path: filepath.Join(root, "settings.json"), value: preferences{Decoder:"cpu",CPUThreads:2,PreviewFPS:10,FPSLimit: true, Logging: false, Codecs: map[string]string{}, Aspect: true, Layout: "3", FragmentsCollapsed: true, Aspects: map[string]bool{}}}
 	if b, e := os.ReadFile(s.path); e == nil {
 		_ = json.Unmarshal(b, &s.value)
 	}
@@ -43,6 +46,9 @@ func loadSettings(root string) *settingsStore {
 	if s.value.Aspects == nil {
 		s.value.Aspects = map[string]bool{}
 	}
+	if s.value.Decoder!="cpu"&&s.value.Decoder!="d3d11va"{s.value.Decoder="cpu"}
+	if s.value.CPUThreads<0||s.value.CPUThreads>2{s.value.CPUThreads=2}
+	if s.value.PreviewFPS!=0&&s.value.PreviewFPS!=5&&s.value.PreviewFPS!=10{s.value.PreviewFPS=10}
 	s.logging.Store(s.value.Logging)
 	return s
 }
@@ -68,6 +74,8 @@ func (s *settingsStore) get() preferences {
 func (s *settingsStore) set(p preferences) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if p.Decoder==""{p.Decoder="cpu"}
+	if (p.Decoder!="cpu"&&p.Decoder!="d3d11va")||p.CPUThreads<0||p.CPUThreads>2||(p.PreviewFPS!=0&&p.PreviewFPS!=5&&p.PreviewFPS!=10){return fmt.Errorf("invalid decoder preferences")}
 	if len(p.Codecs) > 4096 {
 		return fmt.Errorf("too many codec preferences")
 	}

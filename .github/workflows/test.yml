@@ -19,18 +19,20 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Git fetch failed' }
           git checkout --detach FETCH_HEAD
           if ($LASTEXITCODE -ne 0 -or (git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Wrong revision' }
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: source/go.mod
           cache: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
       - name: Check JavaScript
         shell: pwsh
         run: |
           $html = Get-Content source/ui.html -Raw
-          [regex]::Matches($html, '(?is)<script[^>]*>(.*?)</script>') | ForEach-Object { $_.Groups[1].Value } | Set-Content "$env:RUNNER_TEMP/ui.js"
+          $scripts = [regex]::Matches($html, '(?is)<script[^>]*>(.*?)</script>')
+          if ($scripts.Count -eq 0) { throw 'No scripts found' }
+          $scripts | ForEach-Object { $_.Groups[1].Value } | Set-Content "$env:RUNNER_TEMP/ui.js"
           node --check "$env:RUNNER_TEMP/ui.js"
           if ($LASTEXITCODE -ne 0) { throw 'JavaScript check failed' }
       - name: Test and build
@@ -48,8 +50,8 @@ jobs:
           Expand-Archive $zip verify
           if ((Get-FileHash verify/HealthyDVR.exe).Hash -ne (Get-FileHash HealthyDVR.exe).Hash) { throw 'ZIP verification failed' }
           Get-ChildItem dist/*.zip | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLower() + '  ' + $_.Name } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
-          name: HealthyDVR-0.1.3-TEST-Win64
+          name: HealthyDVR-0.1.4-TEST-Win64
           path: dist/
           if-no-files-found: error

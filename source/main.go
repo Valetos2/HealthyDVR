@@ -31,7 +31,7 @@ import (
 //go:embed ui.html
 var page string
 
-const version = "0.1.3"
+const version = "0.1.4"
 const maxChannels = 32
 const rawLimit = 256 * 1024 * 1024
 
@@ -61,6 +61,8 @@ type LoginReq struct {
 type Options struct {
 	Address, User, Password, Codec string
 	Vendor string
+	Decoder string
+	CPUThreads, PreviewFPS int
 	Archive                        bool
 	From, To                       string
 	Channel                        int
@@ -68,6 +70,8 @@ type Options struct {
 }
 type Stats struct {
 	Running                                                                      bool
+	Decoder string
+	Reconnects, NetworkRecoveries, DecoderRecoveries int64
 	State, Codec, Error, Folder                                                  string
 	Channels                                                                     []Channel
 	Bytes, Packets, Video, Audio, Other, NALs, Gaps, Frames, Dropped, FrameBytes int64
@@ -172,6 +176,7 @@ func (a *app) setFrame(p []byte, w, h int) {
 	defer a.mu.Unlock()
 	a.frame = p
 	a.s.Frames++
+	if a.s.Decoder=="D3D11VA (проверка)"{a.s.Decoder="D3D11VA (подтверждено кадром)";if a.l!=nil{a.l.add("INFO","decoder.gpu_verified","D3D11 surface downloaded and decoded JPEG produced")}}
 	a.s.FrameBytes = int64(len(p))
 	a.s.Width = w
 	a.s.Height = h
@@ -703,13 +708,19 @@ func (a *app) run(ctx context.Context, o Options, u *url.URL, l *logger) {
 		if ctx.Err() != nil || err == nil {
 			return
 		}
+		if errors.Is(err,errPreviewGPU)&&previewGPU(o){
+			l.add("WARN","decoder.gpu_fallback",err.Error())
+			o.Decoder="cpu"
+			a.update(func(s *Stats){s.State="Переход на CPU";s.Error="";s.Decoder=previewMode(o)})
+			continue
+		}
 		if attempt >= 3 || o.Archive {
 			fail(err)
 			return
 		}
 		delay := time.Duration(1<<attempt) * time.Second
 		l.add("WARN", "stream.reconnect", map[string]any{"attempt": attempt+1, "delay_seconds": delay.Seconds(), "reason": err.Error()})
-		a.update(func(s *Stats) { s.State = "Переподключение видеопотока…"; s.Error = "" })
+		a.update(func(s *Stats) { s.State = "Переподключение видеопотока…"; s.Error = "";s.Reconnects++;if errors.Is(err,errPreviewStalled)||errors.Is(err,errPreviewExited){s.DecoderRecoveries++}else{s.NetworkRecoveries++} })
 		select {
 		case <-ctx.Done():
 			return
@@ -790,6 +801,7 @@ func (a *app) runAttempt(ctx context.Context, o Options, u *url.URL, l *logger, 
 				conn.SetWriteDeadline(time.Time{})
 				if e != nil {
 					l.add("WARN", "stream.keepalive_failed", e.Error())
+					conn.Close()
 					return
 				}
 				l.add("DEBUG", "stream.keepalive", nil)
@@ -850,9 +862,11 @@ func (a *app) runAttempt(ctx context.Context, o Options, u *url.URL, l *logger, 
 		defer elementary.Close()
 		writers = append(writers, &limitedWriter{w: elementary, max: rawLimit, l: l})
 	}
+	var decoderCtx context.Context
 	if a.ffmpeg != "" {
-		dctx, dcancel := context.WithCancel(ctx)
-		defer dcancel()
+		dctx, dcancel := context.WithCancelCause(ctx)
+		decoderCtx=dctx
+		defer dcancel(nil)
 		format := "hevc"
 		if o.Codec == "h264" {
 			format = "h264"
@@ -860,15 +874,13 @@ func (a *app) runAttempt(ctx context.Context, o Options, u *url.URL, l *logger, 
 		if o.Archive {
 			format = "mpeg"
 		}
-		args := []string{"-hide_banner", "-loglevel", "info", "-nostdin", "-fflags", "+discardcorrupt", "-probesize", "32768", "-analyzeduration", "300000", "-f", format}
+		args := []string{"-hide_banner", "-loglevel", "info", "-nostats", "-nostdin", "-filter_threads","1","-fflags", "+discardcorrupt", "-probesize", "32768", "-analyzeduration", "300000", "-f", format}
 		if o.Archive {
 			args = append(args, "-re")
 		}
-		filter := "showinfo=checksum=0,scale='min(1280,iw)':-2"
-		if o.Archive {
-			filter = "fps=10," + filter
-		} // Legacy streaming archive route only.
-		args = append(args, "-i", "pipe:0", "-map", "0:v:0", "-an", "-vf", filter, "-fps_mode", "passthrough", "-c:v", "mjpeg", "-q:v", "5", "-f", "image2pipe", "pipe:1")
+		filter:=previewFilter(o)
+		args=append(args,previewInputArgs(o)...)
+		args = append(args, "-i", "pipe:0", "-map", "0:v:0", "-an", "-vf", filter, "-fps_mode", "passthrough", "-c:v", "mjpeg", "-threads:v","1","-q:v", "5", "-f", "image2pipe", "pipe:1")
 		cmd := exec.CommandContext(dctx, a.ffmpeg, args...)
 		configureCommand(cmd)
 		stdin, ie := cmd.StdinPipe()
@@ -876,12 +888,16 @@ func (a *app) runAttempt(ctx context.Context, o Options, u *url.URL, l *logger, 
 		stderr, se := cmd.StderrPipe()
 		if ie == nil && oe == nil && se == nil {
 			if e = cmd.Start(); e == nil {
-				l.add("INFO", "decoder.start", map[string]any{"format": format, "preview_filter": filter, "preview_max_width": 1280})
+				a.update(func(s *Stats){s.Decoder=previewMode(o)})
+				l.add("INFO", "decoder.start", map[string]any{"format": format, "preview_filter": filter, "preview_max_width": 1280,"decoder":previewMode(o),"cpu_threads":previewThreads(o),"jpeg_fps":o.PreviewFPS})
 				decoderDone := make(chan struct{})
-				go func() { defer close(decoderDone); jpegFrames(stdout, a, l) }()
+				go func() { defer close(decoderDone); jpegFrames(stdout, a, l);if !o.Archive{dcancel(errPreviewExited);conn.Close()} }()
+				watchDone:=make(chan struct{})
+				go func(){defer close(watchDone);if !o.Archive{a.previewWatch(dctx,frameBase,l,func(e error){dcancel(e);conn.Close()})}}()
 				stderrDone := make(chan struct{})
 				go func() {
 					defer close(stderrDone)
+					var diag dahuaDecoderLog;defer diag.flush(l)
 					sc := bufio.NewScanner(stderr)
 					sc.Split(splitFFmpeg)
 					for sc.Scan() {
@@ -892,9 +908,7 @@ func (a *app) runAttempt(ctx context.Context, o Options, u *url.URL, l *logger, 
 								s.SARNum = v.SARNum
 								s.SARDen = v.SARDen
 							})
-						} else if line := strings.TrimSpace(sc.Text()); line != "" && !strings.Contains(line, "showinfo") {
-							l.add("DEBUG", "decoder.stderr", line)
-						}
+						} else {diag.add(l,sc.Text(),time.Now())}
 					}
 				}()
 				defer func() {
@@ -905,16 +919,22 @@ func (a *app) runAttempt(ctx context.Context, o Options, u *url.URL, l *logger, 
 						case <-time.After(5 * time.Second):
 						}
 					}
-					dcancel()
+					dcancel(nil)
+					<-watchDone
 					<-decoderDone
 					<-stderrDone
 					err := cmd.Wait()
 					l.add("DEBUG", "decoder.exit", fmt.Sprint(err))
 				}()
-				writers = append(writers, &decoderWriter{w: stdin, l: l})
+				if o.Archive{writers=append(writers,&decoderWriter{w:stdin,l:l})}else{writers=append(writers,stdin)}
 			} else {
 				l.add("WARN", "decoder.start_failed", e.Error())
+				if previewGPU(o){return fmt.Errorf("%w: process start",errPreviewGPU)}
+				fail(e);return nil
 			}
+		}else{
+			if previewGPU(o){return fmt.Errorf("%w: pipe setup",errPreviewGPU)}
+			fail(errors.New("decoder pipe setup failed"));return nil
 		}
 	} else {
 		l.add("WARN", "decoder.missing", "Place ffmpeg.exe alongside HealthyDVR.exe or on PATH; stream diagnostics continue")
@@ -957,7 +977,19 @@ func (a *app) runAttempt(ctx context.Context, o Options, u *url.URL, l *logger, 
 		e = p.consume(r)
 	}
 	if ctx.Err() == nil {
-		if !o.Archive && errors.Is(e, errPacketFraming) {
+		if !o.Archive&&decoderCtx!=nil{
+			cause:=context.Cause(decoderCtx)
+			if errors.Is(cause,errPreviewExited)||errors.Is(cause,errPreviewStalled){
+				if previewGPU(o){return fmt.Errorf("%w: %v",errPreviewGPU,cause)}
+				return cause
+			}
+			// A broken pipe can reach the parser before the stdout goroutine.
+			if e!=nil&&!dahuaTransient(e)&&!errors.Is(e,errPacketFraming){
+				var pe *os.PathError
+				if errors.As(e,&pe){if previewGPU(o){return fmt.Errorf("%w: decoder pipe",errPreviewGPU)};return fmt.Errorf("%w: pipe",errPreviewExited)}
+			}
+		}
+		if !o.Archive && (errors.Is(e, errPacketFraming)||dahuaTransient(e)) {
 			return e
 		}
 		if errors.Is(e, io.EOF) {
@@ -1159,6 +1191,7 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(a.settings.get())
 	case "/status":
+		if r.URL.Query().Get("brief")=="1"{a.mu.Lock();s:=a.s;a.mu.Unlock();reply(map[string]any{"stats":s});return}
 		s, l := a.status()
 		reply(map[string]any{"stats": s, "events": l})
 	case "/start":

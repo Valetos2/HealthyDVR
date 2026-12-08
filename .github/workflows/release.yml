@@ -24,11 +24,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Git checkout failed' }
           $actual = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $actual -ne $env:GITHUB_SHA) { throw "Unexpected revision: $actual; expected $env:GITHUB_SHA" }
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: source/go.mod
           cache: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: '22'
       - name: Check JavaScript

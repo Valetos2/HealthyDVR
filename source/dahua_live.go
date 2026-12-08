@@ -254,12 +254,17 @@ func (a *app) runDahuaResilient(ctx context.Context,o Options,u *url.URL,l *logg
 		start:=time.Now()
 		err:=a.runDahua(ctx,o,u,l,attempt,&budget,&traced)
 		if ctx.Err()!=nil{return ctx.Err()}
+		if errors.Is(err,errPreviewGPU)&&previewGPU(o){
+			l.add("WARN","decoder.gpu_fallback",err.Error());o.Decoder="cpu";attempt++
+			a.update(func(s *Stats){s.Decoder=previewMode(o);s.State="Переход на CPU";s.Error=""})
+			continue
+		}
 		if !errors.Is(err,errDahuaMediaEnded)&&!(attempt>0&&dahuaTransient(err)){return err}
 		if time.Since(start)>=60*time.Second{retries=0}
 		delay:=dahuaRetryDelay(retries)
 		if retries<5{retries++};attempt++
 		l.add("WARN","dahua.reconnect",map[string]any{"attempt":attempt,"consecutive":retries,"delay_seconds":delay.Seconds(),"reason":err.Error()})
-		a.mu.Lock();a.audio=nil;a.s.State="Переподключение видеопотока…";a.s.Error="";a.mu.Unlock()
+		a.mu.Lock();a.audio=nil;a.s.State="Переподключение видеопотока…";a.s.Error="";a.s.Reconnects++;if errors.Is(err,errDahuaQueueFull)||errors.Is(err,errPreviewStalled)||errors.Is(err,errPreviewExited){a.s.DecoderRecoveries++}else{a.s.NetworkRecoveries++};a.mu.Unlock()
 		select{case <-ctx.Done():return ctx.Err();case <-time.After(delay):}
 	}
 }
@@ -327,10 +332,15 @@ func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger,attemp
 	defer func(){keepCancel();closeMedia(ctx.Err()!=nil);keepWG.Wait()}()
 	dctx,dcancel:=context.WithCancelCause(ctx);defer dcancel(nil)
 	stopDecoder:=context.AfterFunc(dctx,func(){closeMedia(ctx.Err()!=nil)});defer stopDecoder()
-	cmd:=exec.CommandContext(dctx,a.ffmpeg,"-hide_banner","-loglevel","info","-nostats","-nostdin","-fflags","+discardcorrupt","-probesize","1048576","-analyzeduration","1000000","-f","dhav","-i","pipe:0","-map","0:v:0","-an","-vf","showinfo=checksum=0,scale='min(1280,iw)':-2","-fps_mode","passthrough","-c:v","mjpeg","-q:v","5","-f","image2pipe","pipe:1")
+	args:=[]string{"-hide_banner","-loglevel","info","-nostats","-nostdin","-filter_threads","1","-fflags","+discardcorrupt","-probesize","1048576","-analyzeduration","1000000","-f","dhav"}
+	args=append(args,previewInputArgs(o)...)
+	args=append(args,"-i","pipe:0","-map","0:v:0","-an","-vf",previewFilter(o),"-fps_mode","passthrough","-c:v","mjpeg","-threads:v","1","-q:v","5","-f","image2pipe","pipe:1")
+	cmd:=exec.CommandContext(dctx,a.ffmpeg,args...)
 	configureCommand(cmd)
 	stdin,e:=cmd.StdinPipe();if e!=nil{return e};stdout,e:=cmd.StdoutPipe();if e!=nil{return e};stderr,e:=cmd.StderrPipe();if e!=nil{return e}
-	if e=cmd.Start();e!=nil{return e}
+	if e=cmd.Start();e!=nil{if previewGPU(o){return fmt.Errorf("%w: process start",errPreviewGPU)};return e}
+	a.update(func(s *Stats){s.Decoder=previewMode(o)})
+	l.add("INFO","decoder.start",map[string]any{"format":"dhav","decoder":previewMode(o),"cpu_threads":previewThreads(o),"jpeg_fps":o.PreviewFPS})
 	var wg sync.WaitGroup;wg.Add(2)
 	go func(){defer wg.Done();jpegFrames(stdout,a,l);dcancel(errDahuaDecoder);closeMedia(ctx.Err()!=nil)}()
 	go func(){defer wg.Done();var diag dahuaDecoderLog;defer diag.flush(l);sc:=bufio.NewScanner(stderr);sc.Split(splitFFmpeg);for sc.Scan(){if v,ok:=parsePictureInfo(sc.Text());ok{a.update(func(s *Stats){s.SourceWidth=v.Width;s.SourceHeight=v.Height;s.SARNum=v.SARNum;s.SARDen=v.SARDen})}else{diag.add(l,sc.Text(),time.Now())}}}()
@@ -346,7 +356,7 @@ func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger,attemp
 	}
 	queue:=newDahuaQueue(dctx,dahuaQueueBytes,dahuaQueueFrames)
 	writerDone,watchDone:=make(chan struct{}),make(chan struct{})
-	go func(){defer close(writerDone);if e:=queue.drain(out);e!=nil&&dctx.Err()==nil{dcancel(fmt.Errorf("%w: decoder input",errDahuaMediaEnded))}}()
+	go func(){defer close(writerDone);if e:=queue.drain(out);e!=nil&&dctx.Err()==nil{dcancel(fmt.Errorf("%w: %w",errDahuaMediaEnded,errPreviewExited))}}()
 	go func(){
 		defer close(watchDone)
 		lastCount,lastProgress:=frameBase,time.Now()
@@ -357,7 +367,7 @@ func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger,attemp
 			limit:=20*time.Second;if n==frameBase{limit=30*time.Second}
 			if time.Since(lastProgress)>limit{
 				l.add("WARN","dahua.decoder.stalled",map[string]any{"seconds":time.Since(lastProgress).Seconds(),"queue_bytes":queue.bytes.Load()})
-				dcancel(fmt.Errorf("%w: decoder stalled",errDahuaMediaEnded));return
+				dcancel(fmt.Errorf("%w: %w",errDahuaMediaEnded,errPreviewStalled));return
 			}
 		}}
 	}()
@@ -370,7 +380,8 @@ func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger,attemp
 	recoverErr:=func(e error)error{
 		if ctx.Err()!=nil{return ctx.Err()}
 		if cause:=context.Cause(dctx);cause!=nil{
-			if errors.Is(cause,errDahuaDecoder){a.mu.Lock();seen:=a.s.Frames>frameBase;a.mu.Unlock();if !seen{return cause};return fmt.Errorf("%w: decoder exited",errDahuaMediaEnded)}
+			if previewGPU(o)&&(errors.Is(cause,errDahuaDecoder)||errors.Is(cause,errPreviewExited)||errors.Is(cause,errPreviewStalled)){return fmt.Errorf("%w: %v",errPreviewGPU,cause)}
+			if errors.Is(cause,errDahuaDecoder){a.mu.Lock();seen:=a.s.Frames>frameBase;a.mu.Unlock();if !seen{return cause};return fmt.Errorf("%w: %w",errDahuaMediaEnded,errPreviewExited)}
 			return cause
 		}
 		if dahuaTransient(e){return fmt.Errorf("%w: %v",errDahuaMediaEnded,e)}
@@ -390,7 +401,7 @@ func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger,attemp
 		n,c,e:=media.consume(b,queue);if e!=nil{
 			if errors.Is(e,errDahuaQueueFull){
 				l.add("WARN","dahua.buffer.full",map[string]any{"bytes":queue.bytes.Load(),"limit_bytes":queue.limit})
-				return fmt.Errorf("%w: %v",errDahuaMediaEnded,e)
+				return fmt.Errorf("%w: %w",errDahuaMediaEnded,e)
 			}
 			return recoverErr(e)
 		};total+=n;packets+=c
