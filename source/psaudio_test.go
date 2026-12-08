@@ -35,8 +35,17 @@ func TestSettingsAndToggle(t *testing.T) {
 	dir := t.TempDir()
 	s := loadSettings(dir)
 	l := &logger{folder: filepath.Join(dir, "logs"), enabled: &s.logging}
-	l.add("INFO", "on", nil)
+	defer l.close()
+	l.add("INFO", "initially disabled", nil)
+	if _, e := os.Stat(l.folder); !os.IsNotExist(e) {
+		t.Fatalf("first launch created logs: %v", e)
+	}
 	p := s.get()
+	p.Logging = true
+	if e := s.set(p); e != nil {
+		t.Fatal(e)
+	}
+	l.add("INFO", "on", nil)
 	p.Logging = false
 	p.Codecs["a|1|sub"] = "h264"
 	if e := s.set(p); e != nil {
