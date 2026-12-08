@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,7 +26,7 @@ import (
 )
 
 const dahuaMaxMessage=8<<20
-type dahuaWS struct{conn net.Conn;r *bufio.Reader;mu sync.Mutex; onPong func()}
+type dahuaWS struct{conn net.Conn;r *bufio.Reader;mu sync.Mutex; onPong func(); control *dahuaControl}
 func dialDahuaWS(ctx context.Context,u *url.URL,cookie string)(*dahuaWS,error){
 	host:=u.Host;if u.Port()==""{host=net.JoinHostPort(u.Hostname(),"80")}
 	conn,e:=(&net.Dialer{Timeout:8*time.Second}).DialContext(ctx,"tcp",host)
@@ -46,9 +47,10 @@ func dialDahuaWS(ctx context.Context,u *url.URL,cookie string)(*dahuaWS,error){
 	if res.StatusCode!=101||!strings.EqualFold(res.Header.Get("Upgrade"),"websocket")||res.Header.Get("Sec-WebSocket-Accept")!=base64.StdEncoding.EncodeToString(hash[:])||res.Header.Get("Sec-WebSocket-Extensions")!=""{return nil,fmt.Errorf("Dahua WebSocket: upgrade rejected (HTTP %d)",res.StatusCode)}
 	_ =conn.SetDeadline(time.Time{});ok=true;return &dahuaWS{conn:conn,r:br},nil
 }
-func (w *dahuaWS) send(op byte,b []byte)error{
+func (w *dahuaWS) send(op byte,b []byte)error{return w.sendTimeout(op,b,5*time.Second)}
+func (w *dahuaWS) sendTimeout(op byte,b []byte,timeout time.Duration)error{
 	w.mu.Lock();defer w.mu.Unlock()
-	_ =w.conn.SetWriteDeadline(time.Now().Add(5*time.Second));defer w.conn.SetWriteDeadline(time.Time{})
+	_ =w.conn.SetWriteDeadline(time.Now().Add(timeout));defer w.conn.SetWriteDeadline(time.Time{})
 	if len(b)>65535{return errors.New("Dahua WebSocket: outgoing message too large")}
 	header:=[]byte{0x80|op,0x80}
 	if len(b)<126{header[1]|=byte(len(b))}else{header[1]|=126;header=append(header,byte(len(b)>>8),byte(len(b)))}
@@ -88,8 +90,12 @@ func dahuaDigest(user,password,uri,challenge string)(string,error){
 	return fmt.Sprintf("Digest username=\"%s\", realm=\"%s\", nonce=\"%s\", uri=\"%s\", response=\"%s\"",user,realm[1],nonce[1],uri,h),nil
 }
 func dahuaRequest(host,uri,auth string,seq,method int)[]byte{
+	sep:="?";if strings.Contains(uri,"?"){sep="&"}
+	first:=fmt.Sprintf("GET %s%smethod=%d HTTP/1.1\r\n",uri,sep,method)
+	common:=fmt.Sprintf("Connection: keep-alive\r\nCseq: %d\r\nHost: %s\r\n",seq,host)
+	if method!=0{return []byte(first+common+"\r\n")}
 	a:="";if auth!=""{a="Authorization: "+auth+"\r\n"}
-	return []byte(fmt.Sprintf("GET %s&method=%d HTTP/1.1\r\nAccept-Sdp: Private\r\n%sConnection: keep-alive\r\nCseq: %d\r\nHost: %s\r\nRange: npt=0.000000-\r\n\r\n",uri,method,a,seq,host))
+	return []byte(first+"Accept-Sdp: Private\r\n"+a+common+"Range: npt=0.000000-\r\n\r\n")
 }
 func dahuaHTTPMessage(b []byte)(*http.Response,error){
 	if !bytes.HasPrefix(b,[]byte("HTTP/1.")){return nil,errors.New("Dahua live: expected HTTP reply inside WebSocket")}
@@ -97,23 +103,54 @@ func dahuaHTTPMessage(b []byte)(*http.Response,error){
 	if e!=nil{return nil,errors.New("Dahua live: invalid inner HTTP reply")}
 	return res,nil
 }
+// The vendor JS constructs the inner Host from the WebSocket hostname and
+// literal :8086. Only the OUTER WebSocket uses the configured external port.
+func dahuaInnerHost(u *url.URL)string{return net.JoinHostPort(u.Hostname(),"8086")}
+const dahuaMediaKeepInterval=40*time.Second
+type dahuaControl struct{
+	mu sync.Mutex
+	host,uri string
+	next,pending int
+	awaiting bool
+}
+func newDahuaControl(host,uri string,res *http.Response,sent int)*dahuaControl{
+	next:=sent+1
+	if n,e:=strconv.Atoi(res.Header.Get("Cseq"));e==nil&&n>=0&&n<1<<30{next=n+1}
+	return &dahuaControl{host:host,uri:uri,next:next}
+}
+func(c *dahuaControl) request(method int)([]byte,int,bool){
+	c.mu.Lock();defer c.mu.Unlock()
+	seq,missed:=c.next,c.awaiting
+	if method==2{c.pending=seq;c.awaiting=true}
+	return dahuaRequest(c.host,c.uri,"",seq,method),seq,missed
+}
+func(c *dahuaControl) response(res *http.Response)(int,bool){
+	c.mu.Lock();defer c.mu.Unlock()
+	n,e:=strconv.Atoi(res.Header.Get("Cseq"))
+	if e!=nil||n<0||n>=1<<30||!c.awaiting||n!=c.pending{return n,false}
+	c.awaiting=false;c.next=n+1
+	return n,true
+}
 func startDahuaMedia(ctx context.Context,d *dahuaClient,o Options,l *logger)(*dahuaWS,error){
 	w,e:=dialDahuaWS(ctx,d.u,d.cookie);if e!=nil{return nil,e}
 	ok:=false;defer func(){if !ok{w.conn.Close()}}()
 	stop:=context.AfterFunc(ctx,func(){w.conn.Close()});defer stop()
 	sub:=0;if o.Sub{sub=1}
 	uri:=fmt.Sprintf("/live/realmonitor.xav?channel=%d&subtype=%d",o.Channel,sub)
-	if e=w.send(2,dahuaRequest(d.u.Host,uri,"",0,0));e!=nil{return nil,e}
+	host:=dahuaInnerHost(d.u);sent:=0
+	if e=w.send(2,dahuaRequest(host,uri,"",sent,0));e!=nil{return nil,e}
 	b,e:=w.read();if e!=nil{return nil,e}
 	res,e:=dahuaHTTPMessage(b);if e!=nil{return nil,e}
 	if res.StatusCode==401{
 		auth,e:=dahuaDigest(o.User,o.Password,uri,res.Header.Get("WWW-Authenticate"));if e!=nil{return nil,e}
-		if e=w.send(2,dahuaRequest(d.u.Host,uri,auth,1,0));e!=nil{return nil,e}
+		sent=1
+		if e=w.send(2,dahuaRequest(host,uri,auth,sent,0));e!=nil{return nil,e}
 		b,e=w.read();if e!=nil{return nil,e}
 		res,e=dahuaHTTPMessage(b);if e!=nil{return nil,e}
 	}
 	if res.StatusCode!=200||!strings.Contains(strings.ToLower(res.Header.Get("Content-Type")),"video/x-xav"){return nil,fmt.Errorf("Dahua live: stream rejected (HTTP %d)",res.StatusCode)}
-	l.add("INFO","dahua.live.connected",map[string]any{"channel":o.Channel,"sub":o.Sub,"content_type":"video/x-xav"})
+	w.control=newDahuaControl(host,uri,res,sent)
+	l.add("INFO","dahua.live.connected",map[string]any{"channel":o.Channel,"sub":o.Sub,"content_type":"video/x-xav","inner_host_port":8086,"keep_live_time":res.Header.Get("KeepLive-Time"),"next_cseq":w.control.next})
 	ok=true;return w,nil
 }
 // XAV: '$', channel byte, big-endian uint32 payload length, complete DHAV frame.
@@ -254,24 +291,48 @@ func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger,attemp
 	a.update(func(s *Stats){s.State="Dahua: подключение WebSocket"})
 	w,e:=startDahuaMedia(ctx,d,o,l);o.Password="";if e!=nil{return e}
 	defer w.conn.Close()
-	stop:=context.AfterFunc(ctx,func(){w.conn.Close()});defer stop()
+	// Serialize STOP with keepalive writes. Cancellation first attempts the
+	// vendor STOP request, then closes the socket to unblock the reader.
+	var closeOnce sync.Once
+	closeMedia:=func(graceful bool){closeOnce.Do(func(){
+		if graceful{
+			b,seq,_:=w.control.request(3)
+			e:=w.sendTimeout(2,b,300*time.Millisecond)
+			l.add("DEBUG","dahua.media.stop",map[string]any{"cseq":seq,"sent":e==nil})
+		}
+		w.conn.Close()
+	})}
+	stop:=context.AfterFunc(ctx,func(){closeMedia(true)});defer stop()
 	keepCtx,keepCancel:=context.WithCancel(ctx)
-	var keepWG sync.WaitGroup;keepWG.Add(1)
+	var keepWG sync.WaitGroup;keepWG.Add(2)
 	w.onPong=func(){l.add("DEBUG","dahua.ws.pong",nil)}
 	go func(){defer keepWG.Done();t:=time.NewTicker(25*time.Second);defer t.Stop()
 		for{select{case <-keepCtx.Done():return;case <-t.C:
 			if _,e:=d.call(keepCtx,"global.keepAlive",map[string]any{"timeout":300,"active":true},nil);e!=nil{l.add("WARN","dahua.keepalive",e.Error())}else{l.add("DEBUG","dahua.keepalive.ok",nil)}
 		}}
 	}()
-	defer func(){keepCancel();w.conn.Close();keepWG.Wait()}()
+	go func(){
+		defer keepWG.Done()
+		t:=time.NewTicker(dahuaMediaKeepInterval);defer t.Stop()
+		for{select{case <-keepCtx.Done():return;case <-t.C:
+			if keepCtx.Err()!=nil{return}
+			b,seq,missed:=w.control.request(2)
+			if missed{l.add("WARN","dahua.media.keepalive_unanswered",map[string]any{"cseq":seq})}
+			if e:=w.send(2,b);e!=nil{
+				l.add("WARN","dahua.media.keepalive_failed",e.Error());closeMedia(false);return
+			}
+			l.add("DEBUG","dahua.media.keepalive_sent",map[string]any{"cseq":seq,"interval_seconds":40})
+		}}
+	}()
+	defer func(){keepCancel();closeMedia(ctx.Err()!=nil);keepWG.Wait()}()
 	dctx,dcancel:=context.WithCancelCause(ctx);defer dcancel(nil)
-	stopDecoder:=context.AfterFunc(dctx,func(){w.conn.Close()});defer stopDecoder()
+	stopDecoder:=context.AfterFunc(dctx,func(){closeMedia(ctx.Err()!=nil)});defer stopDecoder()
 	cmd:=exec.CommandContext(dctx,a.ffmpeg,"-hide_banner","-loglevel","info","-nostats","-nostdin","-fflags","+discardcorrupt","-probesize","1048576","-analyzeduration","1000000","-f","dhav","-i","pipe:0","-map","0:v:0","-an","-vf","showinfo=checksum=0,scale='min(1280,iw)':-2","-fps_mode","passthrough","-c:v","mjpeg","-q:v","5","-f","image2pipe","pipe:1")
 	configureCommand(cmd)
 	stdin,e:=cmd.StdinPipe();if e!=nil{return e};stdout,e:=cmd.StdoutPipe();if e!=nil{return e};stderr,e:=cmd.StderrPipe();if e!=nil{return e}
 	if e=cmd.Start();e!=nil{return e}
 	var wg sync.WaitGroup;wg.Add(2)
-	go func(){defer wg.Done();jpegFrames(stdout,a,l);dcancel(errDahuaDecoder);w.conn.Close()}()
+	go func(){defer wg.Done();jpegFrames(stdout,a,l);dcancel(errDahuaDecoder);closeMedia(ctx.Err()!=nil)}()
 	go func(){defer wg.Done();var diag dahuaDecoderLog;defer diag.flush(l);sc:=bufio.NewScanner(stderr);sc.Split(splitFFmpeg);for sc.Scan(){if v,ok:=parsePictureInfo(sc.Text());ok{a.update(func(s *Stats){s.SourceWidth=v.Width;s.SourceHeight=v.Height;s.SARNum=v.SARNum;s.SARDen=v.SARDen})}else{diag.add(l,sc.Text(),time.Now())}}}()
 	defer func(){stdin.Close();dcancel(nil);wg.Wait();_ =cmd.Wait()}()
 	a.update(func(s *Stats){s.State="Dahua: приём видео"})
@@ -317,7 +378,15 @@ func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger,attemp
 	}
 	for{
 		b,e:=w.read();if e!=nil{return recoverErr(e)}
-		if bytes.HasPrefix(b,[]byte("HTTP/1.")){l.add("DEBUG","dahua.media.control","HTTP reply");continue}
+		if bytes.HasPrefix(b,[]byte("HTTP/1.")){
+			res,e:=dahuaHTTPMessage(b)
+			if e!=nil{l.add("WARN","dahua.media.control_invalid",e.Error());continue}
+			seq,match:=w.control.response(res)
+			level:="DEBUG";if !match||res.StatusCode!=200{level="WARN"}
+			l.add(level,"dahua.media.keepalive_reply",map[string]any{"status":res.StatusCode,"cseq":seq,"matched":match})
+			if match&&res.StatusCode!=200{return fmt.Errorf("%w: media keepalive HTTP %d",errDahuaMediaEnded,res.StatusCode)}
+			continue
+		}
 		n,c,e:=media.consume(b,queue);if e!=nil{
 			if errors.Is(e,errDahuaQueueFull){
 				l.add("WARN","dahua.buffer.full",map[string]any{"bytes":queue.bytes.Load(),"limit_bytes":queue.limit})

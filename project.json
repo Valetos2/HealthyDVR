@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "HealthyDVR",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "license": "LicenseRef-HealthyDVR-Free-Distribution-1.0",
   "repository": "https://github.com/Valetos2/HealthyDVR",
   "branches": {
@@ -27,7 +27,8 @@
     "build": "build.ps1",
     "agent_instructions": "AGENTS.md",
     "user_documentation": "README.md",
-    "ci": ".github/workflows/release.yml"
+    "ci": ".github/workflows/release.yml",
+    "dahua_research": "docs/DAHUA_PROTOCOL_RESEARCH.md"
   },
   "source_map": {
     "authentication": [
@@ -95,13 +96,13 @@
       "live": "HTTP Digest over /httpprivateoverwebsocket; XAV/DHAV",
       "archive_index": "RPC2 workDirectory.getBitmapEx and mediaFileFind",
       "unimplemented": [
-        "full archive timeline and audio",
+        "archive audio and oldest/latest search",
         "export",
         "automatic vendor detection"
       ],
       "audio": "experimental G.711 A-law mono 8000 Hz, observed 0x83 extension",
-      "keepalive": "RPC 25s, no unsolicited WS Ping; retry after established stream, 1-30s backoff",
-      "archive_preview": "experimental HTTP CGI loadfile.cgi startLoad, bounded short clips; no archive audio or export"
+      "keepalive": "RPC 25s + vendor media method=2 every 40s; inner Host 8086, Cseq response tracking; STOP method=3 best effort",
+      "archive_preview": "HTTP CGI loadfile.cgi startLoad; video-only shared timeline (experimental) and independent short clip; no archive audio or export"
     }
   },
   "local_api": {

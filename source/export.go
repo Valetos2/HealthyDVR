@@ -77,6 +77,7 @@ func (a *app) serveExport(w http.ResponseWriter, r *http.Request) {
 }
 func (a *app) exportSegment(parent context.Context, q exportRequest) (file, warning string, err error) {
 	o := q.Options
+	if o.Vendor=="dahua"{return "","",fmt.Errorf("Dahua export is not implemented")}
 	o.Archive = true
 	o.Sub = false
 	u, e := baseURL(o.Address)

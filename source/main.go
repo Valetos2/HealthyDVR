@@ -31,7 +31,7 @@ import (
 //go:embed ui.html
 var page string
 
-const version = "0.1.2"
+const version = "0.1.3"
 const maxChannels = 32
 const rawLimit = 256 * 1024 * 1024
 
@@ -1204,7 +1204,6 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 			reply(map[string]string{"error": "Сначала остановите поток"})
 			return
 		}
-		if o.Vendor == "dahua" { reply(map[string]string{"error": "Use the experimental Dahua index panel"}); return }
 		kind := "records"
 		if r.URL.Path == "/calendar" {
 			kind = "calendar"

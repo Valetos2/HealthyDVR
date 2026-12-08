@@ -106,3 +106,24 @@ func TestDahuaRetryPolicy(t *testing.T){
 	if dahuaTransient(errors.New("rejected")){t.Fatal("authentication retried")}
 	for i,want:=range []int{1,2,4,8,16,30,30}{if dahuaRetryDelay(i)!=time.Duration(want)*time.Second{t.Fatal("incorrect backoff",i)}}
 }
+
+func TestDahuaVendorControl(t *testing.T){
+	u,_:=url.Parse("http://192.0.2.10:8081")
+	host:=dahuaInnerHost(u)
+	if host!="192.0.2.10:8086"{t.Fatal(host)}
+	uri:="/live/realmonitor.xav?channel=1&subtype=1"
+	res:=&http.Response{Header:make(http.Header)}
+	res.Header.Set("Cseq","1")
+	c:=newDahuaControl(host,uri,res,1)
+	b,n,missed:=c.request(2)
+	want:="GET "+uri+"&method=2 HTTP/1.1\r\nConnection: keep-alive\r\nCseq: 2\r\nHost: 192.0.2.10:8086\r\n\r\n"
+	if string(b)!=want||n!=2||missed{t.Fatalf("incorrect keepalive: %q",b)}
+	res.Header.Set("Cseq","99")
+	if _,ok:=c.response(res);ok{t.Fatal("unrelated response accepted")}
+	_,n,missed=c.request(2);if n!=2||!missed{t.Fatal("missing response not detected")}
+	res.Header.Set("Cseq","2")
+	if _,ok:=c.response(res);!ok{t.Fatal("matching response not accepted")}
+	b,n,_=c.request(3)
+	if n!=3||!strings.Contains(string(b),"method=3")||strings.Contains(string(b),"Range:"){t.Fatal(string(b))}
+	if dahuaMediaKeepInterval!=40*time.Second{t.Fatal("wrong vendor interval")}
+}

@@ -176,6 +176,22 @@ func (a *app) archiveQuery(ctx context.Context, o ArchiveOptions, kind string) (
 	}()
 	a.update(func(s *Stats) { s.Folder = l.folder })
 	l.add("INFO", "archive.index", map[string]any{"kind": kind, "channel": o.Channel, "day": o.Day, "year": o.Year, "month": o.Month})
+	if o.Vendor=="dahua"{
+		if kind!="calendar"&&kind!="records"{return nil,errors.New("Dahua: archive boundary search not implemented")}
+		ctx,cancel:=context.WithTimeout(ctx,60*time.Second);defer cancel()
+		d:=newDahuaClient(u);defer d.http.CloseIdleConnections()
+		if e:=d.login(ctx,o.User,o.Password);e!=nil{return nil,e};defer d.close()
+		if kind=="calendar"{
+			if o.Year<1970||o.Year>2100||o.Month<1||o.Month>12{return nil,errors.New("invalid month")}
+			days,e:=d.calendar(ctx,o.Channel,time.Date(o.Year,time.Month(o.Month),1,0,0,0,0,time.UTC))
+			if e==nil{l.add("INFO","dahua.calendar",map[string]any{"days":len(days)})}
+			return days,e
+		}
+		day,e:=time.Parse("2006-01-02",o.Day);if e!=nil{return nil,e}
+		spans,e:=d.records(ctx,o.Channel,day)
+		if e==nil{l.add("INFO","dahua.records",map[string]any{"count":len(spans)})}
+		return spans,e
+	}
 	c := client()
 	defer c.CloseIdleConnections()
 	session, e := authenticate(ctx, c, u, o.Options, l)
