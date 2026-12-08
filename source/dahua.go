@@ -45,7 +45,7 @@ func (d *dahuaClient) rpc(ctx context.Context,path,method string,params any,obje
 	req.Header.Set("Content-Type","application/json")
 	req.Header.Set("Accept","application/json")
 	if d.cookie!="" {req.AddCookie(&http.Cookie{Name:"WebClientHttpSessionID",Value:d.cookie})}
-	res,e:=d.http.Do(req);if e!=nil{return out,fmt.Errorf("Dahua %s: network request failed",method)}
+	res,e:=d.http.Do(req);if e!=nil{return out,fmt.Errorf("%w: Dahua %s: network request failed",errDahuaNetwork,method)}
 	defer res.Body.Close()
 	if res.StatusCode!=200{return out,fmt.Errorf("Dahua %s: HTTP %d",method,res.StatusCode)}
 	if e=json.NewDecoder(io.LimitReader(res.Body,16<<20)).Decode(&out);e!=nil{return out,fmt.Errorf("Dahua %s: invalid JSON response",method)}

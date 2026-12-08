@@ -108,40 +108,50 @@ func (a *app) archiveClip(parent context.Context, o Options) (out clipResult, er
 	}()
 	out.Folder = l.folder
 	l.add("INFO", "clip.start", map[string]any{"channel": o.Channel, "from": o.From, "to": o.To, "fps": "native"})
-	c := client()
-	defer c.CloseIdleConnections()
-	session, e := authenticate(ctx, c, u, o, l)
-	o.Password = ""
-	if e != nil {
-		return out, e
+	var rd io.Reader
+	var stopConn func()
+	format:="mpeg"
+	probeSize,analyzeDuration:="32768","300000"
+	isDahua:=o.Vendor=="dahua"
+	if isDahua {
+		format="dhav";probeSize="1048576";analyzeDuration="1000000"
+		body,e:=dahuaArchiveOpen(ctx,u,o,from,to,l)
+		o.Password=""
+		if e!=nil{return out,e}
+		defer body.Close()
+		rd=&archiveMeter{r:body,a:a}
+		stopConn=func(){body.Close()}
+	}else{
+		c := client()
+		defer c.CloseIdleConnections()
+		session, e := authenticate(ctx, c, u, o, l)
+		o.Password = ""
+		if e != nil {return out,e}
+		defer func() {
+			lc, cc := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cc()
+			_, _ = api(lc, c, u, "PUT", "/ISAPI/Security/sessionLogout", session, nil, l)
+		}()
+		conn,res,e:=archiveConnect(ctx,u,session,o,l)
+		if e!=nil{return out,e}
+		defer conn.Close()
+		defer res.Body.Close()
+		stopConn=func(){
+			_ = conn.SetWriteDeadline(time.Now().Add(300*time.Millisecond))
+			_, _ = conn.Write(archiveControl(9))
+			_ = conn.Close()
+		}
+		rd=&archiveMeter{r:&deadlineReader{conn:conn,r:res.Body},a:a}
 	}
-	defer func() {
-		lc, cc := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cc()
-		_, _ = api(lc, c, u, "PUT", "/ISAPI/Security/sessionLogout", session, nil, l)
-	}()
-	conn, res, e := archiveConnect(ctx, u, session, o, l)
-	if e != nil {
-		return out, e
-	}
-	defer conn.Close()
-	defer res.Body.Close()
 	done := make(chan struct{})
 	defer close(done)
-	stopConn := func() {
-		_ = conn.SetWriteDeadline(time.Now().Add(300 * time.Millisecond))
-		_, _ = conn.Write(archiveControl(9))
-		_ = conn.Close()
-	}
 	var stopOnce sync.Once
 	go func() {
 		select {
-		case <-ctx.Done():
-			stopOnce.Do(stopConn)
+		case <-ctx.Done():stopOnce.Do(stopConn)
 		case <-done:
 		}
 	}()
-	var rd io.Reader = &archiveMeter{r: &deadlineReader{conn: conn, r: res.Body}, a: a}
 	if o.Raw {
 		if e = os.MkdirAll(l.folder, 0700); e != nil {
 			return out, e
@@ -154,7 +164,7 @@ func (a *app) archiveClip(parent context.Context, o Options) (out clipResult, er
 		rd = io.TeeReader(rd, &limitedWriter{w: f, max: rawLimit, l: l})
 	}
 	// The DVR can send faster than real time. Bound decoding to the requested clip.
-	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-loglevel", "info", "-nostdin", "-fflags", "+discardcorrupt", "-probesize", "32768", "-analyzeduration", "300000", "-f", "mpeg", "-threads", "2", "-i", "pipe:0", "-map", "0:v:0", "-an", "-vf", "showinfo=checksum=0,scale='min(960,iw)':-2", "-fps_mode", "passthrough", "-t", fmt.Sprintf("%.3f", duration), "-c:v", "mjpeg", "-q:v", "6", "-threads", "1", "-f", "image2pipe", "pipe:1")
+	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-loglevel", "info", "-nostats", "-nostdin", "-fflags", "+discardcorrupt", "-probesize", probeSize, "-analyzeduration", analyzeDuration, "-f", format, "-threads", "2", "-i", "pipe:0", "-map", "0:v:0", "-an", "-vf", "showinfo=checksum=0,scale='min(960,iw)':-2", "-fps_mode", "passthrough", "-t", fmt.Sprintf("%.3f", duration), "-c:v", "mjpeg", "-q:v", "6", "-threads", "1", "-f", "image2pipe", "pipe:1")
 	configureCommand(cmd)
 	in, e := cmd.StdinPipe()
 	if e != nil {
@@ -177,6 +187,8 @@ func (a *app) archiveClip(parent context.Context, o Options) (out clipResult, er
 	pts := map[int]float64{}
 	go func() {
 		defer close(stderrDone)
+		var diag dahuaDecoderLog
+		defer diag.flush(l)
 		sc := bufio.NewScanner(stderr)
 		sc.Split(splitFFmpeg)
 		for sc.Scan() {
@@ -185,15 +197,24 @@ func (a *app) archiveClip(parent context.Context, o Options) (out clipResult, er
 				if v, ok := parsePictureInfo(sc.Text()); ok {
 					out.Picture = v
 				}
-			} else if !strings.Contains(sc.Text(), "showinfo") {
-				l.add("DEBUG", "clip.ffmpeg", sc.Text())
+			} else if isDahua {
+				diag.add(l,sc.Text(),time.Now())
+			} else if line:=strings.TrimSpace(sc.Text());line!=""&&!strings.Contains(line,"showinfo") {
+				l.add("DEBUG", "clip.ffmpeg", line)
 			}
 		}
 	}()
 	go func() {
 		defer in.Close()
-		e := consumeArchive(rd, io.MultiWriter(ps, in), l, func(Stats) {})
-		inputDone <- e
+		if isDahua{
+			limit:=&io.LimitedReader{R:rd,N:dahuaArchiveMaxBytes+1}
+			_,err:=io.Copy(in,limit)
+			if limit.N==0{err=fmt.Errorf("Dahua archive: exceeds 32 MiB")}
+			inputDone<-err
+		}else{
+			e := consumeArchive(rd, io.MultiWriter(ps, in), l, func(Stats) {})
+			inputDone <- e
+		}
 	}()
 	// Split JPEG output; fail explicitly if full-rate data exceeds the memory budget.
 	br := bufio.NewReaderSize(stdout, 65536)
@@ -291,8 +312,12 @@ func (a *app) archiveClip(parent context.Context, o Options) (out clipResult, er
 		}
 	}
 	ps.mu.Unlock()
+	if isDahua{
+		out.Warning="Dahua TEST: время кадров относительно первого декодированного кадра; точность привязки к часам NVR и звук не проверены"
+	}
 	if tail < duration-0.2 {
-		out.Warning = fmt.Sprintf("Получено %.2f из %.2f секунд; конец клипа может быть неполным", tail, duration)
+		if out.Warning!=""{out.Warning+=". "}
+		out.Warning += fmt.Sprintf("Получено %.2f из %.2f секунд; конец клипа может быть неполным", tail, duration)
 	}
 	l.add("INFO", "clip.end", map[string]any{"frames": len(out.Frames), "duration": tail, "fps": out.FPS, "audio_bytes": len(out.Audio), "first_pts": out.FirstPTS, "warning": out.Warning})
 	out.Events = l.snapshot()

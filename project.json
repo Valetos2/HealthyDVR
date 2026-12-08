@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "HealthyDVR",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "LicenseRef-HealthyDVR-Free-Distribution-1.0",
   "repository": "https://github.com/Valetos2/HealthyDVR",
   "branches": {
@@ -45,7 +45,8 @@
       "clip.go",
       "picture.go",
       "psaudio.go",
-      "dahua_live.go"
+      "dahua_live.go",
+      "dahua_archive.go"
     ],
     "export": [
       "export.go",
@@ -94,12 +95,13 @@
       "live": "HTTP Digest over /httpprivateoverwebsocket; XAV/DHAV",
       "archive_index": "RPC2 workDirectory.getBitmapEx and mediaFileFind",
       "unimplemented": [
-        "archive playback",
+        "full archive timeline and audio",
         "export",
         "automatic vendor detection"
       ],
       "audio": "experimental G.711 A-law mono 8000 Hz, observed 0x83 extension",
-      "keepalive": "RPC 25s + experimental WS Ping 20s; bounded reconnect"
+      "keepalive": "RPC 25s, no unsolicited WS Ping; retry after established stream, 1-30s backoff",
+      "archive_preview": "experimental HTTP CGI loadfile.cgi startLoad, bounded short clips; no archive audio or export"
     }
   },
   "local_api": {
@@ -139,7 +141,10 @@
     "boundary_initial_window_days": 7,
     "live_resync_bytes": 65536,
     "live_reconnect_attempts": 3,
-    "live_framing_sample_bytes_each_side": 4096
+    "live_framing_sample_bytes_each_side": 4096,
+    "dahua_live_queue_mib": 8,
+    "dahua_live_queue_frames": 256,
+    "dahua_archive_cgi_mib": 32
   },
   "tests": {
     "command": "cd source && go test ./...",

@@ -5,6 +5,9 @@ import(
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"net"
+	"syscall"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -86,4 +89,20 @@ func TestDahuaDecoderLogDedup(t *testing.T){
 	events:=l.snapshot()
 	if len(events)!=3{t.Fatalf("expected 3 diagnostics, got %d",len(events))}
 	if events[1].Data.(map[string]any)["repeated"]!=1||events[2].Data.(map[string]any)["count"]!=1{t.Fatal("incorrect suppression count")}
+}
+
+func TestDahuaQueueBound(t *testing.T){
+	q:=newDahuaQueue(context.Background(),5,2)
+	b:=[]byte{1,2,3};if _,e:=q.Write(b);e!=nil{t.Fatal(e)};b[0]=9
+	if _,e:=q.Write([]byte{4,5,6});!errors.Is(e,errDahuaQueueFull){t.Fatal("byte limit",e)}
+	if _,e:=q.Write([]byte{4});e!=nil{t.Fatal(e)}
+	if _,e:=q.Write([]byte{5});!errors.Is(e,errDahuaQueueFull){t.Fatal("frame limit",e)}
+	if p:=<-q.ch;p[0]!=1{t.Fatal("queue does not own bytes")}
+}
+func TestDahuaRetryPolicy(t *testing.T){
+	for _,code:=range []syscall.Errno{10053,10054}{
+		if !dahuaTransient(&net.OpError{Op:"read",Net:"tcp",Err:code}){t.Fatal("Windows error not retriable",code)}
+	}
+	if dahuaTransient(errors.New("rejected")){t.Fatal("authentication retried")}
+	for i,want:=range []int{1,2,4,8,16,30,30}{if dahuaRetryDelay(i)!=time.Duration(want)*time.Second{t.Fatal("incorrect backoff",i)}}
 }

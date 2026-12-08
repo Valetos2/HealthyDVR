@@ -50,6 +50,6 @@ jobs:
           Get-ChildItem dist/*.zip | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLower() + '  ' + $_.Name } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: HealthyDVR-0.1.1-TEST-Win64
+          name: HealthyDVR-0.1.2-TEST-Win64
           path: dist/
           if-no-files-found: error

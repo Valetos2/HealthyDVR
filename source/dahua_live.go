@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,7 +29,7 @@ type dahuaWS struct{conn net.Conn;r *bufio.Reader;mu sync.Mutex; onPong func()}
 func dialDahuaWS(ctx context.Context,u *url.URL,cookie string)(*dahuaWS,error){
 	host:=u.Host;if u.Port()==""{host=net.JoinHostPort(u.Hostname(),"80")}
 	conn,e:=(&net.Dialer{Timeout:8*time.Second}).DialContext(ctx,"tcp",host)
-	if e!=nil{return nil,errors.New("Dahua WebSocket: connect failed")}
+	if e!=nil{return nil,fmt.Errorf("%w: Dahua WebSocket: connect failed",errDahuaNetwork)}
 	ok:=false;defer func(){if !ok{conn.Close()}}()
 	stop:=context.AfterFunc(ctx,func(){conn.Close()});defer stop()
 	_ =conn.SetDeadline(time.Now().Add(12*time.Second))
@@ -38,9 +39,9 @@ func dialDahuaWS(ctx context.Context,u *url.URL,cookie string)(*dahuaWS,error){
 	req.Header.Set("Connection","Upgrade");req.Header.Set("Upgrade","websocket")
 	req.Header.Set("Sec-WebSocket-Version","13");req.Header.Set("Sec-WebSocket-Key",key)
 	req.Header.Set("Origin",u.String());req.AddCookie(&http.Cookie{Name:"WebClientHttpSessionID",Value:cookie})
-	if e=req.Write(conn);e!=nil{return nil,errors.New("Dahua WebSocket: upgrade write failed")}
+	if e=req.Write(conn);e!=nil{return nil,fmt.Errorf("%w: Dahua WebSocket: upgrade write failed",errDahuaNetwork)}
 	br:=bufio.NewReader(conn)
-	res,e:=http.ReadResponse(br,req);if e!=nil{return nil,errors.New("Dahua WebSocket: invalid upgrade response")}
+	res,e:=http.ReadResponse(br,req);if e!=nil{if dahuaTransient(e){return nil,fmt.Errorf("%w: WebSocket upgrade interrupted",errDahuaNetwork)};return nil,errors.New("Dahua WebSocket: invalid upgrade response")}
 	hash:=sha1.Sum([]byte(key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
 	if res.StatusCode!=101||!strings.EqualFold(res.Header.Get("Upgrade"),"websocket")||res.Header.Get("Sec-WebSocket-Accept")!=base64.StdEncoding.EncodeToString(hash[:])||res.Header.Get("Sec-WebSocket-Extensions")!=""{return nil,fmt.Errorf("Dahua WebSocket: upgrade rejected (HTTP %d)",res.StatusCode)}
 	_ =conn.SetDeadline(time.Time{});ok=true;return &dahuaWS{conn:conn,r:br},nil
@@ -154,21 +155,72 @@ func (m *dahuaMedia) consume(b []byte,out io.Writer)(int64,int64,error){
 	if len(m.pending)==0{m.pending=nil};return total,count,nil
 }
 var errDahuaMediaEnded=errors.New("Dahua media connection ended")
+var errDahuaNetwork=errors.New("Dahua temporary network error")
+var errDahuaDecoder=errors.New("Dahua decoder exited")
+var errDahuaQueueFull=errors.New("Dahua decoder buffer full")
+
+func dahuaTransient(e error) bool {
+	var ne *net.OpError
+	return errors.Is(e,errDahuaNetwork)||errors.Is(e,io.EOF)||errors.Is(e,io.ErrUnexpectedEOF)||errors.Is(e,net.ErrClosed)||errors.As(e,&ne)
+}
+func dahuaRetryDelay(retries int) time.Duration {
+	return time.Duration(min(30,1<<min(retries,5)))*time.Second
+}
+
+// The queue includes in-flight bytes in its budget. Overflow forces a clean
+// decoder restart instead of discarding arbitrary predictive frames.
+const dahuaQueueBytes=8<<20
+const dahuaQueueFrames=256
+type dahuaQueue struct {
+	ctx context.Context
+	ch chan []byte
+	bytes atomic.Int64
+	peak atomic.Int64
+	limit int64
+}
+func newDahuaQueue(ctx context.Context,limit int64,frames int)*dahuaQueue {
+	return &dahuaQueue{ctx:ctx,ch:make(chan []byte,frames),limit:limit}
+}
+func(q *dahuaQueue) Write(b []byte)(int,error){
+	if e:=q.ctx.Err();e!=nil{return 0,e}
+	n:=int64(len(b))
+	v:=q.bytes.Add(n)
+	if v>q.limit{q.bytes.Add(-n);return 0,errDahuaQueueFull}
+	p:=append([]byte(nil),b...)
+	select {
+	case <-q.ctx.Done():q.bytes.Add(-n);return 0,q.ctx.Err()
+	case q.ch<-p:
+		for old:=q.peak.Load();v>old;old=q.peak.Load(){if q.peak.CompareAndSwap(old,v){break}}
+		return len(b),nil
+	default:q.bytes.Add(-n);return 0,errDahuaQueueFull
+	}
+}
+func(q *dahuaQueue) drain(out io.Writer)error{
+	for{
+		select{
+		case <-q.ctx.Done():return q.ctx.Err()
+		case b:=<-q.ch:
+			n,e:=out.Write(b);q.bytes.Add(-int64(len(b)))
+			if e!=nil{return e};if n!=len(b){return io.ErrShortWrite}
+		}
+	}
+}
 
 // Retry only a previously established media connection that was interrupted.
 // Never automatically retry a rejected login or a decoder/configuration error.
 func (a *app) runDahuaResilient(ctx context.Context,o Options,u *url.URL,l *logger)error {
 	retries,attempt:=0,0
+	budget:=int64(rawLimit)
+	traced:=0
 	for {
 		if ctx.Err()!=nil{return ctx.Err()}
 		start:=time.Now()
-		err:=a.runDahua(ctx,o,u,l,attempt)
+		err:=a.runDahua(ctx,o,u,l,attempt,&budget,&traced)
 		if ctx.Err()!=nil{return ctx.Err()}
-		if !errors.Is(err,errDahuaMediaEnded){return err}
+		if !errors.Is(err,errDahuaMediaEnded)&&!(attempt>0&&dahuaTransient(err)){return err}
 		if time.Since(start)>=60*time.Second{retries=0}
-		if retries>=3{return err}
-		delay:=time.Duration(1<<retries)*time.Second
-		retries++;attempt++
+		delay:=dahuaRetryDelay(retries)
+		if retries<5{retries++};attempt++
 		l.add("WARN","dahua.reconnect",map[string]any{"attempt":attempt,"consecutive":retries,"delay_seconds":delay.Seconds(),"reason":err.Error()})
 		a.mu.Lock();a.audio=nil;a.s.State="Переподключение видеопотока…";a.s.Error="";a.mu.Unlock()
 		select{case <-ctx.Done():return ctx.Err();case <-time.After(delay):}
@@ -192,7 +244,7 @@ func (d *dahuaDecoderLog) flush(l *logger){
 	for s,n:=range d.suppressed{if n>0{l.add("DEBUG","dahua.decoder.repeated",map[string]any{"message":s,"count":n})}}
 	if d.overflow>0{l.add("DEBUG","dahua.decoder.suppressed_distinct",d.overflow)}
 }
-func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger,attempt int)error{
+func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger,attempt int,budget *int64,traced *int)error{
 	l.add("INFO","dahua.session.start",map[string]any{"version":version,"channel":o.Channel,"sub":o.Sub})
 	if a.ffmpeg==""{return errors.New("Dahua: FFmpeg is required")}
 	a.mu.Lock();frameBase:=a.s.Frames;a.mu.Unlock()
@@ -204,53 +256,75 @@ func (a *app) runDahua(ctx context.Context,o Options,u *url.URL,l *logger,attemp
 	defer w.conn.Close()
 	stop:=context.AfterFunc(ctx,func(){w.conn.Close()});defer stop()
 	keepCtx,keepCancel:=context.WithCancel(ctx)
-	var keepWG sync.WaitGroup;keepWG.Add(2)
+	var keepWG sync.WaitGroup;keepWG.Add(1)
 	w.onPong=func(){l.add("DEBUG","dahua.ws.pong",nil)}
 	go func(){defer keepWG.Done();t:=time.NewTicker(25*time.Second);defer t.Stop()
 		for{select{case <-keepCtx.Done():return;case <-t.C:
 			if _,e:=d.call(keepCtx,"global.keepAlive",map[string]any{"timeout":300,"active":true},nil);e!=nil{l.add("WARN","dahua.keepalive",e.Error())}else{l.add("DEBUG","dahua.keepalive.ok",nil)}
 		}}
 	}()
-	go func(){defer keepWG.Done();t:=time.NewTicker(20*time.Second);defer t.Stop()
-		for{select{case <-keepCtx.Done():return;case <-t.C:
-			if e:=w.send(9,nil);e!=nil{l.add("WARN","dahua.ws.ping_failed",e.Error());w.conn.Close();return}
-			l.add("DEBUG","dahua.ws.ping",nil)
-		}}
-	}()
 	defer func(){keepCancel();w.conn.Close();keepWG.Wait()}()
-	dctx,dcancel:=context.WithCancel(ctx);defer dcancel()
-	cmd:=exec.CommandContext(dctx,a.ffmpeg,"-hide_banner","-loglevel","info","-nostdin","-fflags","+discardcorrupt","-probesize","1048576","-analyzeduration","1000000","-f","dhav","-i","pipe:0","-map","0:v:0","-an","-vf","showinfo=checksum=0,scale='min(1280,iw)':-2","-fps_mode","passthrough","-c:v","mjpeg","-q:v","5","-f","image2pipe","pipe:1")
+	dctx,dcancel:=context.WithCancelCause(ctx);defer dcancel(nil)
+	stopDecoder:=context.AfterFunc(dctx,func(){w.conn.Close()});defer stopDecoder()
+	cmd:=exec.CommandContext(dctx,a.ffmpeg,"-hide_banner","-loglevel","info","-nostats","-nostdin","-fflags","+discardcorrupt","-probesize","1048576","-analyzeduration","1000000","-f","dhav","-i","pipe:0","-map","0:v:0","-an","-vf","showinfo=checksum=0,scale='min(1280,iw)':-2","-fps_mode","passthrough","-c:v","mjpeg","-q:v","5","-f","image2pipe","pipe:1")
 	configureCommand(cmd)
 	stdin,e:=cmd.StdinPipe();if e!=nil{return e};stdout,e:=cmd.StdoutPipe();if e!=nil{return e};stderr,e:=cmd.StderrPipe();if e!=nil{return e}
 	if e=cmd.Start();e!=nil{return e}
 	var wg sync.WaitGroup;wg.Add(2)
-	go func(){defer wg.Done();jpegFrames(stdout,a,l);w.conn.Close()}()
+	go func(){defer wg.Done();jpegFrames(stdout,a,l);dcancel(errDahuaDecoder);w.conn.Close()}()
 	go func(){defer wg.Done();var diag dahuaDecoderLog;defer diag.flush(l);sc:=bufio.NewScanner(stderr);sc.Split(splitFFmpeg);for sc.Scan(){if v,ok:=parsePictureInfo(sc.Text());ok{a.update(func(s *Stats){s.SourceWidth=v.Width;s.SourceHeight=v.Height;s.SARNum=v.SARNum;s.SARDen=v.SARDen})}else{diag.add(l,sc.Text(),time.Now())}}}()
-	defer func(){stdin.Close();dcancel();wg.Wait();_ =cmd.Wait()}()
+	defer func(){stdin.Close();dcancel(nil);wg.Wait();_ =cmd.Wait()}()
 	a.update(func(s *Stats){s.State="Dahua: приём видео"})
 	var out io.Writer=stdin
-	if o.Raw {
+	if o.Raw&&*budget>0&&attempt<4 {
 		raw,e:=os.Create(filepath.Join(l.folder,fmt.Sprintf("dahua-%d.dav",attempt)))
 		if e!=nil{return e}
-		defer raw.Close()
-		out=io.MultiWriter(stdin,&limitedWriter{w:raw,max:rawLimit,l:l})
+		lw:=&limitedWriter{w:raw,max:*budget,l:l}
+		defer func(){raw.Close();*budget-=lw.n}()
+		out=io.MultiWriter(stdin,lw)
 	}
+	queue:=newDahuaQueue(dctx,dahuaQueueBytes,dahuaQueueFrames)
+	writerDone,watchDone:=make(chan struct{}),make(chan struct{})
+	go func(){defer close(writerDone);if e:=queue.drain(out);e!=nil&&dctx.Err()==nil{dcancel(fmt.Errorf("%w: decoder input",errDahuaMediaEnded))}}()
+	go func(){
+		defer close(watchDone)
+		lastCount,lastProgress:=frameBase,time.Now()
+		t:=time.NewTicker(time.Second);defer t.Stop()
+		for{select{case <-dctx.Done():return;case <-t.C:
+			a.mu.Lock();n:=a.s.Frames;a.mu.Unlock()
+			if n!=lastCount{lastCount=n;lastProgress=time.Now()}
+			limit:=20*time.Second;if n==frameBase{limit=30*time.Second}
+			if time.Since(lastProgress)>limit{
+				l.add("WARN","dahua.decoder.stalled",map[string]any{"seconds":time.Since(lastProgress).Seconds(),"queue_bytes":queue.bytes.Load()})
+				dcancel(fmt.Errorf("%w: decoder stalled",errDahuaMediaEnded));return
+			}
+		}}
+	}()
+	defer func(){dcancel(nil);<-writerDone;<-watchDone;l.add("INFO","dahua.buffer.end",map[string]any{"peak_bytes":queue.peak.Load(),"limit_bytes":queue.limit})}()
 	media:=dahuaMedia{onAudio:a.addAudio}
-	var traced int
-	if o.Trace {media.onFrame=func(typ byte,n int){if traced<200000{traced++;l.add("TRACE","dahua.frame",map[string]any{"type":fmt.Sprintf("%02x",typ),"size":n})}}}
+	if o.Trace {media.onFrame=func(typ byte,n int){if *traced<200000{*traced+=1;l.add("TRACE","dahua.frame",map[string]any{"type":fmt.Sprintf("%02x",typ),"size":n})}}}
 	start,last:=time.Now(),time.Now();var total,packets int64
 	report:=func(){elapsed:=time.Since(start).Seconds();if elapsed<=0{return};a.update(func(s *Stats){s.Bytes=total;s.Packets=packets;s.Video=media.video;s.Audio=media.audio;s.Other=media.other;s.Elapsed=elapsed;s.Kbps=float64(total)*8/1000/elapsed;s.FPS=float64(s.Frames-frameBase)/elapsed})}
 	defer report()
+	recoverErr:=func(e error)error{
+		if ctx.Err()!=nil{return ctx.Err()}
+		if cause:=context.Cause(dctx);cause!=nil{
+			if errors.Is(cause,errDahuaDecoder){a.mu.Lock();seen:=a.s.Frames>frameBase;a.mu.Unlock();if !seen{return cause};return fmt.Errorf("%w: decoder exited",errDahuaMediaEnded)}
+			return cause
+		}
+		if dahuaTransient(e){return fmt.Errorf("%w: %v",errDahuaMediaEnded,e)}
+		return e
+	}
 	for{
-		b,e:=w.read();if e!=nil{
-			var ne net.Error
-			if errors.Is(e,io.EOF)||errors.Is(e,io.ErrUnexpectedEOF)||errors.Is(e,net.ErrClosed)||(errors.As(e,&ne)&&ne.Timeout()){
+		b,e:=w.read();if e!=nil{return recoverErr(e)}
+		if bytes.HasPrefix(b,[]byte("HTTP/1.")){l.add("DEBUG","dahua.media.control","HTTP reply");continue}
+		n,c,e:=media.consume(b,queue);if e!=nil{
+			if errors.Is(e,errDahuaQueueFull){
+				l.add("WARN","dahua.buffer.full",map[string]any{"bytes":queue.bytes.Load(),"limit_bytes":queue.limit})
 				return fmt.Errorf("%w: %v",errDahuaMediaEnded,e)
 			}
-			return fmt.Errorf("Dahua media: %w",e)
-		}
-		if bytes.HasPrefix(b,[]byte("HTTP/1.")){l.add("DEBUG","dahua.media.control","HTTP reply");continue}
-		n,c,e:=media.consume(b,out);if e!=nil{return e};total+=n;packets+=c
+			return recoverErr(e)
+		};total+=n;packets+=c
 		if time.Since(last)>=time.Second{report();last=time.Now()}
 	}
 }
