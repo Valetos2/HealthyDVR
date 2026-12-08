@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "HealthyDVR",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "license": "LicenseRef-HealthyDVR-Free-Distribution-1.0",
   "repository": "https://github.com/Valetos2/HealthyDVR",
   "branches": {
@@ -39,6 +39,7 @@
     ],
     "preview": [
       "main.go",
+      "live_framing.go",
       "clip.go",
       "picture.go",
       "psaudio.go"
@@ -119,7 +120,10 @@
     "mosaic_segment_limit": 256,
     "export_cross_day": false,
     "manual_cache_cross_day": false,
-    "boundary_initial_window_days": 7
+    "boundary_initial_window_days": 7,
+    "live_resync_bytes": 65536,
+    "live_reconnect_attempts": 3,
+    "live_framing_sample_bytes_each_side": 4096
   },
   "tests": {
     "command": "cd source && go test ./...",
@@ -140,7 +144,8 @@
       "credentials",
       "session tokens",
       "real device addresses"
-    ]
+    ],
+    "logging_default": false
   },
   "planned": [
     "protocol adapters for additional DVR/NVR and camera families",

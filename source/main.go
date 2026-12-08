@@ -31,7 +31,7 @@ import (
 //go:embed ui.html
 var page string
 
-const version = "0.0.8"
+const version = "0.0.9"
 const maxChannels = 32
 const rawLimit = 256 * 1024 * 1024
 
@@ -88,6 +88,7 @@ type logger struct {
 	folder  string
 	enabled *atomic.Bool
 	closed  bool
+	framingSamples atomic.Uint32
 }
 
 func (l *logger) add(level, name string, data any) {
@@ -437,20 +438,21 @@ func (p *parser) consume(r io.Reader) error {
 	if !bytes.Equal(head[:4], magic) || !bytes.Equal(head[20:24], []byte("IMKH")) {
 		return errors.New("unknown stream header (expected 64-byte IMKH)")
 	}
-	h := make([]byte, 4)
+	f := newLiveFramer(r, p.l)
+	f.remember(head)
 	for {
-		if _, e := io.ReadFull(r, h); e != nil {
+		packet, skipped, e := f.next(p.counts.Bytes)
+		if skipped > 0 || errors.Is(e, errPacketFraming) {
+			p.fuValid = false
+			p.fu = nil
+			p.counts.Bytes += int64(skipped)
+			p.counts.Dropped++
+		}
+		if e != nil {
 			return e
 		}
-		n := int(binary.LittleEndian.Uint16(h[2:]))
-		if h[0] != 3 || h[1] != 0 || n < 16 {
-			p.l.add("ERROR", "packet.invalid", map[string]any{"header": hex.EncodeToString(h), "offset": p.counts.Bytes})
-			return errors.New("unknown packet framing")
-		}
-		rbuf := make([]byte, n-4)
-		if _, e := io.ReadFull(r, rbuf); e != nil {
-			return e
-		}
+		n := len(packet)
+		rbuf := packet[4:]
 		p.counts.Bytes += int64(n)
 		p.counts.Packets++
 		if rbuf[0]>>6 != 2 {
@@ -686,6 +688,41 @@ func (a *app) run(ctx context.Context, o Options, u *url.URL, l *logger) {
 			a.update(func(s *Stats) { s.Error = e.Error(); s.State = "Ошибка" })
 		}
 	}
+	for attempt := 0; ; attempt++ {
+		if ctx.Err() != nil {
+			return
+		}
+		attemptCtx, cancel := context.WithCancel(ctx)
+		err := a.runAttempt(attemptCtx, o, u, l, attempt)
+		cancel()
+		if ctx.Err() != nil || err == nil {
+			return
+		}
+		if attempt >= 3 || o.Archive {
+			fail(err)
+			return
+		}
+		delay := time.Duration(1<<attempt) * time.Second
+		l.add("WARN", "stream.reconnect", map[string]any{"attempt": attempt+1, "delay_seconds": delay.Seconds(), "reason": err.Error()})
+		a.update(func(s *Stats) { s.State = "Переподключение видеопотока…"; s.Error = "" })
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+	}
+}
+
+func (a *app) runAttempt(ctx context.Context, o Options, u *url.URL, l *logger, attempt int) (retry error) {
+	fail := func(e error) {
+		if ctx.Err() == nil {
+			l.add("ERROR", "session.error", e.Error())
+			a.update(func(s *Stats) { s.Error = e.Error(); s.State = "Ошибка" })
+		}
+	}
+	a.mu.Lock()
+	frameBase := a.s.Frames
+	a.mu.Unlock()
 	l.add("INFO", "session.start", map[string]any{"version": version, "os": runtime.GOOS, "arch": runtime.GOARCH, "address": u.Host, "channel": o.Channel, "codec": o.Codec, "archive": o.Archive, "from": o.From, "to": o.To, "raw": o.Raw, "trace": o.Trace, "ffmpeg_present": a.ffmpeg != ""})
 	c := client()
 	defer c.CloseIdleConnections()
@@ -715,8 +752,7 @@ func (a *app) run(ctx context.Context, o Options, u *url.URL, l *logger) {
 		fail(e)
 		return
 	}
-	defer conn.Close()
-	defer res.Body.Close()
+	defer func() { conn.Close(); res.Body.Close() }()
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
@@ -780,6 +816,9 @@ func (a *app) run(ctx context.Context, o Options, u *url.URL, l *logger) {
 		if o.Archive {
 			rawName = "archive.raw"
 		}
+		if attempt > 0 {
+			rawName = fmt.Sprintf("stream-reconnect-%d.imkh", attempt)
+		}
 		raw, e = os.Create(filepath.Join(l.folder, rawName))
 		if e != nil {
 			fail(e)
@@ -794,7 +833,11 @@ func (a *app) run(ctx context.Context, o Options, u *url.URL, l *logger) {
 		if o.Archive {
 			ext = ".ps"
 		}
-		elementary, e = os.Create(filepath.Join(l.folder, "video"+ext))
+		videoName := "video" + ext
+		if attempt > 0 {
+			videoName = fmt.Sprintf("video-reconnect-%d%s", attempt, ext)
+		}
+		elementary, e = os.Create(filepath.Join(l.folder, videoName))
 		if e != nil {
 			fail(e)
 			return
@@ -892,7 +935,7 @@ func (a *app) run(ctx context.Context, o Options, u *url.URL, l *logger) {
 			s.Elapsed = v.Elapsed
 			s.Kbps = v.Kbps
 			if v.Elapsed > 0 {
-				s.FPS = float64(s.Frames) / v.Elapsed
+				s.FPS = float64(s.Frames-frameBase) / v.Elapsed
 			}
 		})
 	}}
@@ -909,6 +952,9 @@ func (a *app) run(ctx context.Context, o Options, u *url.URL, l *logger) {
 		e = p.consume(r)
 	}
 	if ctx.Err() == nil {
+		if !o.Archive && errors.Is(e, errPacketFraming) {
+			return e
+		}
 		if errors.Is(e, io.EOF) {
 			if !o.Archive {
 				fail(errors.New("remote closed stream"))
@@ -917,6 +963,7 @@ func (a *app) run(ctx context.Context, o Options, u *url.URL, l *logger) {
 			fail(e)
 		}
 	}
+	return nil
 }
 
 type deadlineReader struct {

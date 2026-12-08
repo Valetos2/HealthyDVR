@@ -33,7 +33,7 @@ type settingsStore struct {
 }
 
 func loadSettings(root string) *settingsStore {
-	s := &settingsStore{path: filepath.Join(root, "settings.json"), value: preferences{FPSLimit: true, Logging: true, Codecs: map[string]string{}, Aspect: true, Layout: "3", FragmentsCollapsed: true, Aspects: map[string]bool{}}}
+	s := &settingsStore{path: filepath.Join(root, "settings.json"), value: preferences{FPSLimit: true, Logging: false, Codecs: map[string]string{}, Aspect: true, Layout: "3", FragmentsCollapsed: true, Aspects: map[string]bool{}}}
 	if b, e := os.ReadFile(s.path); e == nil {
 		_ = json.Unmarshal(b, &s.value)
 	}
