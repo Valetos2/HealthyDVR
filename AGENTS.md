@@ -20,6 +20,10 @@ Read `README.md` and `project.json` before editing. The repository is a local DV
 
 ## Test and build
 
+### Build and Git SHA-256 — mandatory handoff
+
+Before making a new build, read [docs/BUILD_AND_CI.md](docs/BUILD_AND_CI.md). This repository uses 64-character SHA-256 Git object IDs; keep the explicit SHA-256 checkout in both workflows. The next test version must migrate the deprecated Node 20 actions to setup-go@v6, setup-node@v5 and upload-artifact@v6 (Node 24 action runtime), without changing the existing Node 22 syntax-check target unnecessarily. Check the CI result and artifact, not just the push. See the document for the verified 0.1.3 baseline and pending migration.
+
 Use `cd source && go test ./...` with FFmpeg available where possible, extract inline JS and run `node --check`, run browser regression tests with mocked API and actual test-device verification only with permission. Build GUI Windows AMD64 as documented. Verify executable format, resources, archive CRC and SHA-256. Test empty and sparse archive indexes, rejected login then corrected login, date boundaries, cursor clicks in row gaps, first archive entry, cached seeking, 1–32 tile geometry, H.264/HEVC stitch, AAC duration, and real software mosaic decode. Hardware encoding and behavior on untested DVRs must be stated as unverified. Keep sensitive captures and credentials out of all test code and artifacts.
 
 ## Future extensions
