@@ -31,7 +31,7 @@ import (
 //go:embed ui.html
 var page string
 
-const version = "0.1.4"
+const version = "0.1.5"
 const maxChannels = 32
 const rawLimit = 256 * 1024 * 1024
 
@@ -66,7 +66,7 @@ type Options struct {
 	Archive                        bool
 	From, To                       string
 	Channel                        int
-	Sub, Raw, Trace                bool
+	Sub, Raw, Trace, Research      bool
 }
 type Stats struct {
 	Running                                                                      bool
@@ -94,6 +94,8 @@ type logger struct {
 	enabled *atomic.Bool
 	closed  bool
 	framingSamples atomic.Uint32
+	researchKeys map[string]int
+	researchAttempts int
 }
 
 func (l *logger) add(level, name string, data any) {
@@ -399,6 +401,7 @@ type parser struct {
 	out        io.Writer
 	l          *logger
 	trace      bool
+	research   bool
 	onAudio    func([]byte)
 	counts     Stats
 	lastSeq    [128]uint16
@@ -445,6 +448,7 @@ func (p *parser) consume(r io.Reader) error {
 		return errors.New("unknown stream header (expected 64-byte IMKH)")
 	}
 	f := newLiveFramer(r, p.l)
+	f.research=p.research
 	f.remember(head)
 	for {
 		packet, skipped, e := f.next(p.counts.Bytes)
@@ -943,7 +947,7 @@ func (a *app) runAttempt(ctx context.Context, o Options, u *url.URL, l *logger, 
 		writers = append(writers, io.Discard)
 	}
 	a.update(func(s *Stats) { s.State = "Приём видеопотока" })
-	p := parser{onAudio: a.addAudio, codec: o.Codec, out: io.MultiWriter(writers...), l: l, trace: o.Trace, onStats: func(v Stats) {
+	p := parser{onAudio: a.addAudio, codec: o.Codec, out: io.MultiWriter(writers...), l: l, trace: o.Trace, research:o.Research, onStats: func(v Stats) {
 		a.update(func(s *Stats) {
 			s.Bytes = v.Bytes
 			s.Packets = v.Packets
@@ -1173,6 +1177,8 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		a.serveProbe(w, r)
 	case "/dahua-index":
 		a.serveDahuaIndex(w, r)
+	case "/ui-event":
+		a.serveUIEvent(w,r)
 	case "/settings":
 		if a.settings == nil {
 			http.Error(w, "settings unavailable", 500)

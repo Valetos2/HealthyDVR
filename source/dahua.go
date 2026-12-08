@@ -123,7 +123,16 @@ func (d *dahuaClient) records(ctx context.Context,channel int,day time.Time)([]R
 	obj:=r.Result
 	defer func(){c,cancel:=context.WithTimeout(context.Background(),4*time.Second);defer cancel();_,_=d.call(c,"mediaFileFind.close",nil,obj)}()
 	condition:=map[string]any{"StartTime":day.Format("2006-01-02")+" 00:00:00","EndTime":day.Format("2006-01-02")+" 23:59:59","Channel":channel-1,"Events":[]string{"*"},"Flags":nil,"Types":[]string{"dav"},"VideoStream":"Main"}
-	if _,e=d.call(ctx,"mediaFileFind.findFile",map[string]any{"condition":condition},obj);e!=nil{return nil,e}
+	if rr,err:=d.call(ctx,"mediaFileFind.findFile",map[string]any{"condition":condition},obj);err!=nil{
+		// This firmware rejects searches on days with no recordings. Only
+		// treat the observed code as empty if the independent bitmap agrees.
+		if rr.Error!=nil&&rr.Error.Code==285409284 {
+			if days,ce:=d.calendar(ctx,channel,day);ce==nil{
+				for _,x:=range days{if x.Day==day.Day()&&!x.Recorded{return []RecordSpan{},nil}}
+			}
+		}
+		return nil,err
+	}
 	out:=[]RecordSpan{}
 	for page:=0;page<20;page++{
 		r,e=d.call(ctx,"mediaFileFind.findNextFile",map[string]any{"count":1024},obj);if e!=nil{return nil,e}

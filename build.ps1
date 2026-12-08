@@ -1,6 +1,8 @@
 $ErrorActionPreference = 'Stop'
 Push-Location "$PSScriptRoot\source"
 try {
+    & python make_icon.py
+    if ($LASTEXITCODE -ne 0) { throw 'Icon generation failed' }
     & go test ./...
     if ($LASTEXITCODE -ne 0) { throw 'Go tests failed' }
     $previous = @($env:GOOS, $env:GOARCH, $env:CGO_ENABLED)

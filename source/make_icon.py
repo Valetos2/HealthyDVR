@@ -9,8 +9,10 @@ def dib(n):
     scale=n/16
     def px(x,y):
         x,y=int(x/scale),int(y/scale)
-        if not (3<=x<=12 and 1<=y<=14): return (0,0,0,0)
-        return (0,100,0,255) if x in (3,12) or y in (1,5,14) or 10<=y<=12 else (32,38,46,255)
+        if not (3<=x<=12 and 1<=y<=14): return (32,38,46,255)
+        if x in (3,12) or y in (1,5,14): return (0,100,0,255)
+        if 10<=y<=12: return (144,147,150,255)
+        return (32,38,46,255)
     rgba=b''.join(bytes((b,g,r,a)) for y in range(n-1,-1,-1) for x in range(n) for r,g,b,a in (px(x,y),))
     stride=(n+31)//32*4
     mask=bytearray(stride*n)
