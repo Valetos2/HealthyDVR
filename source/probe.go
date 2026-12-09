@@ -53,7 +53,7 @@ func (a *app) serveProbe(w http.ResponseWriter, r *http.Request) {
 	if e != nil {
 		msg := e.Error()
 		switch {
-		case strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "HTTP 403") || strings.Contains(msg, "sessionLogin rejected"):
+		case strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "HTTP 403") || strings.Contains(msg, "sessionLogin rejected") || strings.Contains(msg, "sessionLogin v2 rejected"):
 			msg = "Авторизация отклонена. Проверьте логин, пароль и права пользователя: " + msg
 		case strings.Contains(msg, "network error"):
 			msg = "Регистратор недоступен. Проверьте адрес, порт и соединение: " + msg
@@ -68,7 +68,7 @@ func (a *app) serveProbe(w http.ResponseWriter, r *http.Request) {
 	lc, cc := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cc()
 	_, e = api(lc, c, u, "PUT", "/ISAPI/Security/sessionLogout", session, nil, l)
-	result := map[string]any{"ok": true, "channels": channels}
+	result := map[string]any{"ok": true, "channels": channels,"sessionV2":strings.HasPrefix(session,"hik2:")}
 	if e != nil {
 		l.add("WARN", "probe.logout", e.Error())
 		result["warning"] = fmt.Sprint("Не подтверждён выход из тестовой сессии")

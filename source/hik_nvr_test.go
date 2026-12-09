@@ -1,5 +1,5 @@
 package main
-import("encoding/json";"net/http";"strings";"testing")
+import("context";"encoding/json";"encoding/xml";"fmt";"net/http";"net/http/httptest";"net/url";"strings";"testing")
 func TestHikNVRChannelSizeIgnored(t *testing.T){
 	b:=[]byte("<InputProxyChannelList size=\"0\"><InputProxyChannel><id>1</id><name>Test A</name></InputProxyChannel><InputProxyChannel><id>32</id><name>Test B</name></InputProxyChannel></InputProxyChannelList>")
 	ch,e:=hikParseChannels(b);if e!=nil||len(ch)!=2||ch[1].ID!=32||ch[1].Name!="Test B"{t.Fatal(ch,e)}
@@ -21,4 +21,29 @@ func TestHikDigestRFC(t *testing.T){
 	v,e:=hikDigestAuthorization("Mufasa","Circle Of Life","/dir/index.html",ch,"0a4f113b")
 	if e!=nil||!strings.Contains(v,"response=\"6629fae49393a05397450978507c4ef1\""){t.Fatal(v,e)}
 	if _,e=hikDigestAuthorization("u","p","/","Digest realm=\"r\", nonce=\"n\", qop=\"auth-int\"","c");e==nil{t.Fatal("unsupported qop accepted")}
+}
+
+func TestHikV2LoginVerified(t *testing.T){
+	logins:=0
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		switch r.URL.Path{
+		case "/ISAPI/Security/sessionLogin/capabilities":
+			fmt.Fprint(w,"<SessionLoginCap><sessionID>challenge-id</sessionID><challenge>challenge-value</challenge><iterations>100</iterations><isIrreversible>true</isIrreversible><salt>salt</salt><sessionIDVersion>2</sessionIDVersion><isSessionIDValidLongTerm>false</isSessionIDValidLongTerm></SessionLoginCap>")
+		case "/ISAPI/Security/sessionLogin":
+			logins++
+			var q LoginReq
+			if xml.NewDecoder(r.Body).Decode(&q)!=nil||q.SessionIDVersion!=2||q.LongTerm==nil||*q.LongTerm||q.Session!="challenge-id"{t.Error("wrong version-2 request")}
+			http.SetCookie(w,&http.Cookie{Name:"WebSession_test",Value:"temporary-token"})
+			fmt.Fprint(w,"<SessionUserCheck><statusValue>200</statusValue></SessionUserCheck>")
+		case "/ISAPI/System/deviceInfo":
+			if r.Header.Get("Cookie")!="WebSession_test=temporary-token"{w.WriteHeader(401);return}
+			fmt.Fprint(w,"<DeviceInfo><deviceType>NVR</deviceType></DeviceInfo>")
+		default:w.WriteHeader(404)
+		}
+	}));defer srv.Close()
+	u,_:=url.Parse(srv.URL);l:=&logger{};c:=client();defer c.CloseIdleConnections()
+	s,e:=authenticate(context.Background(),c,u,Options{User:"viewer",Password:"test-only"},l)
+	if e!=nil||logins!=1||s!="hik2:WebSession_test=temporary-token"{t.Fatal("v2 verification failed",e,logins)}
+	b,_:=json.Marshal(l.snapshot())
+	if strings.Contains(string(b),"temporary-token")||strings.Contains(string(b),"challenge-value")||strings.Contains(string(b),"challenge-id"){t.Fatal("secret leaked into log")}
 }

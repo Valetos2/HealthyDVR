@@ -52,7 +52,7 @@ func hikV2Session(h http.Header,session string)(string,error){
 	}
 	// Some versions return a bare ID, not a cookie pair. It is not accepted
 	// as authenticated until a read-only deviceInfo request succeeds.
-	if _,e:=hikCookieHeader(session);e==nil{return session,nil}
+	if cookie,e:=hikCookieHeader(session);e==nil{return "hik2:"+cookie,nil}
 	return "",errors.New("unsupported v2 session response; diagnostics recorded")
 }
 func hikSafeValue(tag,s string)string{
@@ -164,7 +164,15 @@ func hikDigestProbe(ctx context.Context,c *http.Client,u *url.URL,o Options,path
 	challenge:=hikDigestChallenge(res.Header)
 	if challenge==""{return 401,false,errors.New("Digest not advertised")}
 	auth,e:=hikDigestAuthorization(o.User,o.Password,path,challenge,randomToken());if e!=nil{return 401,false,e}
-	res,_,e=do(auth);if e!=nil{return 0,true,e}
+	res,b,e:=do(auth);if e!=nil{return 0,true,e}
+	if res.StatusCode==403{
+		var status struct{SubStatusCode string `xml:"subStatusCode"`}
+		if xml.Unmarshal(b,&status)==nil&&strings.EqualFold(status.SubStatusCode,"notSupport"){
+			// Unsupported endpoint is not a failed credential. Preserve HTTP
+			// 403 in report but allow remaining read-only endpoints.
+			l.add("INFO","hik.nvr.unsupported_endpoint",path);return 403,false,nil
+		}
+	}
 	return res.StatusCode,true,nil
 }
 func (a *app) serveNVRProbe(w http.ResponseWriter,r *http.Request){

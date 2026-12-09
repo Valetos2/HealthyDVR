@@ -11,3 +11,5 @@ Dimm's report: DS-7732NXI-I4/S, firmware V4.40.416 build 210108, encoder V5.0 bu
 - Night test logs12: 4 Hikvision cameras ~6h17, zero overnight reconnects; 452616 decoded JPEGs, ~5 FPS vs configured 10. Unexpected internal packets and PT112 interleaved sequence streams need investigation. 0.1.6 samples unknown internal packets and tracks sequence by PT+SSRC; not proof of actual packet loss. Keep existing outer resync validation unchanged. Samples may contain media; share privately, budget unchanged.
 
 Future: actual owner verification, map stream IDs and codecs; optional RTSP TCP/UDP with deliberate credential-handling policy, archive protocol, no speculative support claims.
+
+0.1.6 also disables background earliest/latest archive searches after advertised v2 login, pending archive compatibility. Explicit archive playback remains experimental. Unsupported endpoint 403 with explicit notSupport does not prevent remaining read-only Digest probes. Synthetic tests include v2 request and cookie verification, Digest vector, XML data filtering, and size=0 channel list.
