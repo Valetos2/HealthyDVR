@@ -22,7 +22,7 @@ func nativePort(o Options)int{if o.SDKPort==0{return 8000};return o.SDKPort}
 func nativeBounds(w,h int)uint64{
 	if w<=0||h<=0{w,h=960,540}
 	// Round to 64 pixels to avoid constant reallocations during resizing.
-	w=min(1920,max(128,((w+63)/64)*64));h=min(1080,max(96,((h+63)/64)*64))
+	w=min(1920,max(128,((min(1920,w)+63)/64)*64));h=min(1080,max(96,((min(1080,h)+63)/64)*64))
 	return uint64(w)<<32|uint64(h)
 }
 func nativeDimensions(v uint64)(int,int){return int(v>>32),int(v&0xffffffff)}

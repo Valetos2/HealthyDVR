@@ -54,3 +54,5 @@ Owner request: retain Valentin Kozin's original author and free-distribution not
 ## 9. Native SDK integration 0.2.0 first stage
 
 See docs/NATIVE_SDK_INTEGRATION.md. Integrated live native SDK transport, separate installer, dynamic native preview size, native archive index/clips/export, and Dimm credit. Main untouched. Remaining: continuous archive port, shared worker isolation across legacy/Dahua, multi-window walls with independent assignments/recovery, automatic codec research, RTSP and Dahua archive audio. Do not silently drop prior tasks.
+
+0.2.0 stage-1 video wall implementation: up to eight browser popups, independent subsets of currently selected cameras, own fullscreen, live local polling (no duplicate connections), archive mirrors common timeline, recover selected window by close/recreate near main monitor (best effort). Native preview considers wall cell size. Multi-monitor real browser verification pending. Full independent source/session controllers are not implemented.

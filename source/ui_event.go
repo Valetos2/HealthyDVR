@@ -10,7 +10,7 @@ func(a *app) serveUIEvent(w http.ResponseWriter,r *http.Request){
 	if q.Day!=""{if _,e:=time.Parse("2006-01-02",q.Day);e!=nil{q.Day=""}}
 	if q.Second!=nil&&(*q.Second<0||*q.Second>=86400){q.Second=nil}
 	// Only enumerated values and numeric speed; never store arbitrary input.
-	switch q.Value{case "","live","archive","main","sub","h264","hevc","cpu","d3d11va","hikvision","dahua","true","false","0","1","2","5","10","-1","-0.5","-0.25","0.25","0.5","4","8":default:q.Value=""}
+	switch q.Value{case "","live","archive","main","sub","h264","hevc","cpu","d3d11va","hikvision","hiknative","dahua","true","false","0","1","2","5","10","-1","-0.5","-0.25","0.25","0.5","4","8":default:q.Value=""}
 	if a.settings!=nil&&a.settings.logging.Load(){
 		uiLogMu.Lock()
 		now:=time.Now();folder:=filepath.Join(a.root,"logs",now.Format("2006-01-02")+"-ui")

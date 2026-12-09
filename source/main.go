@@ -1081,7 +1081,7 @@ func (a *app) begin(o Options) error {
 			return e
 		}
 	}
-	if o.User == "" || o.Password == "" || o.Channel < 1 || o.Channel > 1024 || (o.Codec != "hevc" && o.Codec != "h264") {
+	if o.User == "" || o.Password == "" || o.Channel < 1 || o.Channel > 1024 || (!nativeTransport(o)&&o.Codec != "hevc" && o.Codec != "h264") {
 		return errors.New("Проверьте логин, пароль, номер канала и кодек")
 	}
 	a.mu.Lock()
