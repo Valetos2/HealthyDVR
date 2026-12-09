@@ -1,0 +1,69 @@
+name: Build experimental macOS ARM64
+on:
+  push:
+    branches: [test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Fetch exact SHA-256 revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: source/go.mod
+          cache: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Check platform and FFmpeg
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          sw_vers
+          go version
+          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
+          ffmpeg -version
+      - name: Check JavaScript
+        shell: bash
+        run: |
+          python3 -c 'import re,pathlib; s=re.findall(r"<script[^>]*>(.*?)</script>",pathlib.Path("source/ui.html").read_text(),re.S|re.I); assert s; pathlib.Path("ui-check.js").write_text("\n".join(s))'
+          node --check ui-check.js
+      - name: Go tests on macOS ARM64
+        working-directory: source
+        run: go test ./...
+      - name: Build and verify app bundle
+        run: bash build-macos.sh
+      - name: Test local startup and shutdown
+        run: python3 scripts/macos-smoke.py dist/HealthyDVR.app/Contents/MacOS/HealthyDVR
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import json;print(json.load(open("project.json"))["version"])')
+          mkdir -p package verify artifact
+          ditto dist/HealthyDVR.app package/HealthyDVR.app
+          cp LICENSE LICENSE-MIT README.md package/
+          cp docs/MACOS.md package/README-macOS.md
+          name="HealthyDVR_v$version"_TEST_macOS_ARM64.zip
+          ditto -c -k --sequesterRsrc package "artifact/$name"
+          ditto -x -k "artifact/$name" verify
+          codesign --verify --strict --verbose=2 verify/HealthyDVR.app
+          cmp dist/HealthyDVR.app/Contents/MacOS/HealthyDVR verify/HealthyDVR.app/Contents/MacOS/HealthyDVR
+          (cd artifact && shasum -a 256 "$name" > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: HealthyDVR-0.2.1-TEST-macOS-ARM64
+          path: artifact/
+          if-no-files-found: error

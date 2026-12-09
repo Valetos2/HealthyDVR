@@ -31,7 +31,7 @@ import (
 //go:embed ui.html
 var page string
 
-const version = "0.2.0"
+const version = "0.2.1"
 const maxChannels = 32
 const rawLimit = 256 * 1024 * 1024
 
@@ -635,19 +635,6 @@ func (p *parser) fragment(flag byte, header, payload []byte) error {
 	}
 	return nil
 }
-func findFFmpeg(root string) string {
-	names := []string{"ffmpeg.exe", "ffmpeg"}
-	for _, n := range names {
-		for _, d := range []string{root, filepath.Join(root, "bin")} {
-			p := filepath.Join(d, n)
-			if st, e := os.Stat(p); e == nil && !st.IsDir() {
-				return p
-			}
-		}
-	}
-	p, _ := exec.LookPath("ffmpeg")
-	return p
-}
 func jpegFrames(r io.Reader, a *app, l *logger) {
 	br := bufio.NewReaderSize(r, 65536)
 	var b []byte
@@ -1068,6 +1055,8 @@ func splitFFmpeg(b []byte, eof bool) (int, []byte, error) {
 	return 0, nil, nil
 }
 func (a *app) begin(o Options) error {
+	if nativeTransport(o)&&runtime.GOOS!="windows"{return errors.New("Hikvision Native SDK доступен только в Windows x64")}
+	if runtime.GOOS=="darwin"{o.Decoder="cpu"}
 	if o.Vendor != "" && o.Vendor != "hikvision" && o.Vendor != "dahua" { return errors.New("unknown recorder protocol") }
 	if o.Transport!=""&&o.Transport!="legacy"&&!nativeTransport(o){return errors.New("unknown media transport")}
 	if nativeTransport(o)&&(!validNativeKey(o.EncryptionKey)||nativePort(o)<1||nativePort(o)>65535||o.Channel>maxChannels||o.Archive){return errors.New("SDK: проверьте параметры; архив через /clip")}
@@ -1142,7 +1131,7 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'")
-		fmt.Fprint(w, strings.ReplaceAll(page, "__TOKEN__", a.token))
+		fmt.Fprint(w, strings.ReplaceAll(strings.ReplaceAll(page, "__TOKEN__", a.token),"__PLATFORM__",runtime.GOOS))
 		return
 	}
 	if r.Header.Get("X-Bridge-Key") != a.token && !((r.URL.Path == "/frame" || r.URL.Path == "/lease") && r.URL.Query().Get("key") == a.token) {
@@ -1345,10 +1334,10 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func openFolder(s string) {
-	if runtime.GOOS == "windows" {
-		exec.Command("explorer.exe", s).Start()
-	} else {
-		exec.Command("xdg-open", s).Start()
+	switch runtime.GOOS {
+	case "windows": _ = exec.Command("explorer.exe",s).Start()
+	case "darwin": _ = exec.Command("/usr/bin/open",s).Start()
+	default: _ = exec.Command("xdg-open",s).Start()
 	}
 }
 func main() {
@@ -1360,9 +1349,15 @@ func main() {
 		selftest()
 		return
 	}
+	if runtime.GOOS=="darwin"{
+		var e error
+		root,e=macDataRoot()
+		if e!=nil{fmt.Fprintln(os.Stderr,e);os.Exit(1)}
+	}
 	a := &app{token: randomToken(), root: root, settings: loadSettings(root), s: Stats{State: "Ожидание", FFmpeg: findFFmpeg(root) != ""}}
 	if e := runInstance(a); e != nil {
 		startupError(root, e)
+		if runtime.GOOS=="darwin"{os.Exit(1)}
 	}
 }
 func selftest() {

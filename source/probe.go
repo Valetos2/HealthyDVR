@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -49,6 +50,7 @@ func (a *app) serveProbe(w http.ResponseWriter, r *http.Request) {
 	}
 	if o.Vendor != "" && o.Vendor != "hikvision" { reply(map[string]string{"error":"Unknown recorder protocol"}); return }
 	if nativeTransport(o){
+		if runtime.GOOS!="windows"{reply(map[string]string{"error":"Hikvision Native SDK доступен только в Windows x64"});return}
 		v,e:=nativeProbe(ctx,c,u,o,l);if e!=nil{l.add("WARN","hik.native.probe.error",e.Error());reply(map[string]string{"error":e.Error()});return}
 		reply(v);return
 	}

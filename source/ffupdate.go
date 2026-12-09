@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -79,6 +80,12 @@ func ffText(ctx context.Context, u string) (string, error) {
 }
 func (a *app) serveFFmpeg(w http.ResponseWriter, r *http.Request) {
 	reply := func(v any) { json.NewEncoder(w).Encode(v) }
+	if runtime.GOOS=="darwin"{
+		// Never download a Windows FFmpeg build on macOS.
+		if r.Method!=http.MethodGet{reply(map[string]string{"error":"macOS: установите или обновите FFmpeg через Homebrew (brew install ffmpeg / brew upgrade ffmpeg)"});return}
+		ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
+		reply(updateState{Installed:ffVersion(ctx,findFFmpeg(a.root)),Stage:"macOS: FFmpeg устанавливается отдельно через Homebrew"});return
+	}
 	updateMu.Lock()
 	if r.Method == "GET" {
 		s := updateStatus

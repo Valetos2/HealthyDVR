@@ -1,6 +1,6 @@
 # HealthyDVR — developer / AI handoff
 
-Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.2.0 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
+Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.2.1 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
 
 ## Architecture
 
@@ -41,3 +41,5 @@ Dahua is explicitly opt-in: dahua.go implements RPC2 Default login and read-only
 0.2.0 first integration stage: see docs/NATIVE_SDK_INTEGRATION.md; code adapted from Dimm (MCT) 0.0.9-nvr.10 with permission. Keep native transport explicit, SDK ZIP/DLL unbundled; preserve legacy and Dahua. Native preview dimensions are updated over worker stdin and applied before JPEG encoding. No secrets in command line; use private inherited media pipe for all SDK audio/video. Native archive currently bounded clips + 120s reencoded MP4; continuous nvr.9 pending, no RTSP yet. Do not equate synthetic tests with real NVR validation.
 
 0.2.0 secondary video walls: each popup has independent selected subset of active sessions, polls local live frames directly; archive mirrors common timeline. No duplicate recorder sessions or second controller lease. Up to 8, main can close and recreate selected window preserving assignment near main window (browser may ignore placement). Native preview target uses largest wall/main tile. Full separate recorder/timeline controls and native OS monitor placement are not implemented.
+
+0.2.1: macOS ARM64 TEST, shared Go/HTML source, separate workflow macos-test.yml. Finder launch via open, data root os.UserConfigDir()/HealthyDVR (Library/Application Support), Homebrew FFmpeg absolute fallback, Windows SDK/D3D11VA and Windows FFmpeg installer unavailable on Mac. CPU only; VideoToolbox future. Do not write to .app. Build ad-hoc signed, no Developer ID/notarization. See docs/MACOS.md. Do not claim real-device or browser verification from CI.

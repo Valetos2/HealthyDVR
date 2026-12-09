@@ -82,6 +82,7 @@ func nativeInstall(ctx context.Context,root,archive,expected string,manifest map
 }
 func(a *app)serveNativeSDK(w http.ResponseWriter,r *http.Request){
 	reply:=func(v any){_ =json.NewEncoder(w).Encode(v)}
+	if runtime.GOOS!="windows"{reply(map[string]string{"error":"Hikvision Native SDK доступен только в Windows x64"});return}
 	if r.Method==http.MethodGet{
 		release,e:=nativeReserve();if e!=nil{reply(nativeSDKStatus{Version:nativeSDKVersion,Total:len(nativeManifest),Running:true,Message:"Установка SDK…"});return};defer release()
 		s:=nativeInspect(filepath.Join(a.root,"sdk"),nativeManifest)

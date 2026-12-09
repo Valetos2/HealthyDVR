@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -47,6 +48,7 @@ func loadSettings(root string) *settingsStore {
 		s.value.Aspects = map[string]bool{}
 	}
 	if s.value.Decoder!="cpu"&&s.value.Decoder!="d3d11va"{s.value.Decoder="cpu"}
+	if runtime.GOOS=="darwin"{s.value.Decoder="cpu";s.value.FFCheckOnStart=false}
 	if s.value.CPUThreads<0||s.value.CPUThreads>2{s.value.CPUThreads=2}
 	if s.value.PreviewFPS!=0&&s.value.PreviewFPS!=5&&s.value.PreviewFPS!=10{s.value.PreviewFPS=10}
 	s.logging.Store(s.value.Logging)
@@ -75,6 +77,7 @@ func (s *settingsStore) set(p preferences) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p.Decoder==""{p.Decoder="cpu"}
+	if runtime.GOOS=="darwin"{p.Decoder="cpu";p.FFCheckOnStart=false}
 	if (p.Decoder!="cpu"&&p.Decoder!="d3d11va")||p.CPUThreads<0||p.CPUThreads>2||(p.PreviewFPS!=0&&p.PreviewFPS!=5&&p.PreviewFPS!=10){return fmt.Errorf("invalid decoder preferences")}
 	if len(p.Codecs) > 4096 {
 		return fmt.Errorf("too many codec preferences")

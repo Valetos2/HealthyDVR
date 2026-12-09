@@ -48,3 +48,7 @@ Official references:
 - https://github.com/actions/setup-node/releases/tag/v5.0.0
 - https://github.com/actions/upload-artifact/releases/tag/v6.0.0
 - https://github.blog/changelog/2026-09-23-node-20-is-no-longer-available-in-github-actions/
+
+## macOS ARM64 (0.2.1 TEST)
+
+Separate .github/workflows/macos-test.yml uses macos-26 ARM64 runner, same explicit SHA-256 Git checkout; verifies architecture, installs Homebrew FFmpeg if absent, runs Go tests, builds .app via build-macos.sh, verifies ad-hoc signature, checks loopback startup and authenticated local UI/API with synthetic temporary HOME, packages with ditto and SHA256SUMS. No FFmpeg or SDK bundled, no Developer ID or notarization. Windows CI remains independent. See docs/MACOS.md.

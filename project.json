@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "HealthyDVR",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "LicenseRef-HealthyDVR-Free-Distribution-1.0",
   "repository": "https://github.com/Valetos2/HealthyDVR",
   "branches": {
@@ -20,7 +20,14 @@
     "executable": "HealthyDVR.exe",
     "listen": "127.0.0.1:47683",
     "ui": "source/ui.html",
-    "experimental": true
+    "experimental": true,
+    "experimental_targets": [
+      "darwin/arm64"
+    ],
+    "macos_data_root": "~/Library/Application Support/HealthyDVR",
+    "macos_dependencies": [
+      "FFmpeg installed separately via Homebrew"
+    ]
   },
   "entrypoints": {
     "backend": "source/main.go",

@@ -98,7 +98,7 @@ func openBrowser(addr string) {
 		configureCommand(c)
 		_ = c.Start()
 	} else if os.Getenv("BRIDGE_NO_BROWSER") != "1" {
-		_ = exec.Command("xdg-open", addr).Start()
+		if runtime.GOOS=="darwin"{_ = exec.Command("/usr/bin/open",addr).Start()}else{_ = exec.Command("xdg-open",addr).Start()}
 	}
 }
 func (a *app) lease(w http.ResponseWriter, r *http.Request) {
@@ -204,7 +204,7 @@ func instanceFile() (string, error) {
 	if e != nil {
 		return "", e
 	}
-	p = filepath.Join(p, "LegacyCCTVBridge")
+	if runtime.GOOS=="darwin"{p=filepath.Join(p,"HealthyDVR")}else{p=filepath.Join(p,"LegacyCCTVBridge")}
 	if e = os.MkdirAll(p, 0700); e != nil {
 		return "", e
 	}

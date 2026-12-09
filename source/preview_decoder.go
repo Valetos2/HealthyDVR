@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"strconv"
 	"time"
 )
@@ -16,7 +17,7 @@ func previewThreads(o Options) string {
 	switch o.CPUThreads {case 1,2:return strconv.Itoa(o.CPUThreads)}
 	return "0"
 }
-func previewGPU(o Options)bool{return o.Decoder=="d3d11va"&&!o.Archive}
+func previewGPU(o Options)bool{return runtime.GOOS!="darwin"&&o.Decoder=="d3d11va"&&!o.Archive}
 func previewInputArgs(o Options)[]string{
 	a:=[]string{"-threads",previewThreads(o)}
 	if previewGPU(o){a=append(a,"-hwaccel","d3d11va","-hwaccel_output_format","d3d11")}
