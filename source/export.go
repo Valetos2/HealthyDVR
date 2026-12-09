@@ -68,7 +68,7 @@ func (a *app) serveExport(w http.ResponseWriter, r *http.Request) {
 	done := a.jobStart()
 	updateMu.Unlock()
 	defer done()
-	p, warning, e := a.exportOne(r.Context(), q)
+	p, warning, e := a.hikExport(r.Context(), q)
 	if e != nil {
 		json.NewEncoder(w).Encode(map[string]string{"error": e.Error()})
 		return

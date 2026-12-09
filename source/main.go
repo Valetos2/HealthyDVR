@@ -31,8 +31,9 @@ import (
 //go:embed ui.html
 var page string
 
-const version = "0.0.9"
+const version = "0.0.9-nvr.10"
 const maxChannels = 32
+const maxNVRLiveSlots = 32
 const rawLimit = 256 * 1024 * 1024
 
 var magic = []byte{0, 0, 0, 64}
@@ -60,8 +61,11 @@ type LoginReq struct {
 }
 type Options struct {
 	Address, User, Password, Codec string
+	EncryptionKey                  string
+	PreviewWidth                   int
 	Archive                        bool
 	From, To                       string
+	Rate                           float64
 	Channel                        int
 	Sub, Raw, Trace                bool
 }
@@ -74,6 +78,8 @@ type Stats struct {
 	FPS, Kbps                                                                    float64
 	FFmpeg                                                                       bool
 	Elapsed                                                                      float64
+	ArchiveTime                                                                  string
+	ArchiveEnded                                                                 bool
 }
 type event struct {
 	Time  string `json:"time"`
@@ -82,12 +88,12 @@ type event struct {
 	Data  any    `json:"data,omitempty"`
 }
 type logger struct {
-	mu      sync.Mutex
-	file    *os.File
-	lines   []event
-	folder  string
-	enabled *atomic.Bool
-	closed  bool
+	mu             sync.Mutex
+	file           *os.File
+	lines          []event
+	folder         string
+	enabled        *atomic.Bool
+	closed         bool
 	framingSamples atomic.Uint32
 }
 
@@ -703,7 +709,7 @@ func (a *app) run(ctx context.Context, o Options, u *url.URL, l *logger) {
 			return
 		}
 		delay := time.Duration(1<<attempt) * time.Second
-		l.add("WARN", "stream.reconnect", map[string]any{"attempt": attempt+1, "delay_seconds": delay.Seconds(), "reason": err.Error()})
+		l.add("WARN", "stream.reconnect", map[string]any{"attempt": attempt + 1, "delay_seconds": delay.Seconds(), "reason": err.Error()})
 		a.update(func(s *Stats) { s.State = "Переподключение видеопотока…"; s.Error = "" })
 		select {
 		case <-ctx.Done():
@@ -1006,10 +1012,14 @@ func (a *app) begin(o Options) error {
 	if e != nil {
 		return e
 	}
-	if o.Archive {
-		if _, e := archiveBody(o); e != nil {
-			return e
-		}
+	if e := validateEncryptionKey(o.EncryptionKey); e != nil {
+		return e
+	}
+	if o.Raw || o.Trace || (o.Archive && o.EncryptionKey == "") {
+		return errors.New("NVR test: архивный поток только через SDK (ключ Hik-Connect), без сырого RTP")
+	}
+	if o.Channel > maxChannels {
+		return errors.New("NVR: channel must be 1–32")
 	}
 	if o.User == "" || o.Password == "" || o.Channel < 1 || o.Channel > 1024 || (o.Codec != "hevc" && o.Codec != "h264") {
 		return errors.New("Проверьте логин, пароль, номер канала и кодек")
@@ -1049,7 +1059,14 @@ func (a *app) begin(o Options) error {
 	a.s = Stats{Running: true, State: "Подготовка", Codec: o.Codec, Folder: folder, FFmpeg: a.ffmpeg != ""}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancel = cancel
-	go a.run(ctx, o, u, l)
+	if o.Archive {
+		a.archiveAudio = nil
+		go a.runHikArchiveStream(ctx, o, u, l)
+	} else if o.EncryptionKey != "" {
+		go a.runHikSDK(ctx, o, u, l)
+	} else {
+		go a.runNVR(ctx, o, u, l)
+	}
 	return nil
 }
 func (a *app) stop() {
@@ -1080,7 +1097,7 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.slotID == 0 && r.URL.Query().Get("slot") != "" {
 		n, e := strconv.Atoi(r.URL.Query().Get("slot"))
-		if e != nil || n < 1 || n > maxChannels {
+		if e != nil || n < 1 || n > maxNVRLiveSlots {
 			http.Error(w, "invalid slot", 400)
 			return
 		}
@@ -1096,6 +1113,27 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 				a.slots[n] = c
 			}
 			a.slotsMu.Unlock()
+			if r.URL.Path == "/start" {
+				dependencyGate.Lock()
+				defer dependencyGate.Unlock()
+				updateMu.Lock()
+				ffBusy := ffMutating
+				updateMu.Unlock()
+				limit := 4
+				if a.settings != nil {
+					limit = a.settings.get().MaxLiveSlots
+				}
+				if a.runningSlotCount() >= limit {
+					w.Header().Set("Content-Type", "application/json")
+					json.NewEncoder(w).Encode(map[string]string{"error": "Достигнут лимит Live-потоков в Settings"})
+					return
+				}
+				if sdkBusy || ffBusy {
+					w.Header().Set("Content-Type", "application/json")
+					json.NewEncoder(w).Encode(map[string]string{"error": "Дождитесь завершения операции Settings"})
+					return
+				}
+			}
 			c.serve(w, r)
 			return
 		default:
@@ -1106,6 +1144,11 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	reply := func(v any) { json.NewEncoder(w).Encode(v) }
 	switch r.URL.Path {
+	case "/mosaic":
+		reply(map[string]string{"error": "SDK: составной экспорт не реализован"})
+		return
+	}
+	switch r.URL.Path {
 	case "/lease":
 		a.lease(w, r)
 	case "/activate":
@@ -1115,6 +1158,8 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		a.openUI()
 		reply(map[string]bool{"ok": true})
+	case "/sdk":
+		a.serveSDK(w, r)
 	case "/ffmpeg":
 		a.serveFFmpeg(w, r)
 	case "/export":
@@ -1153,6 +1198,10 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		s, l := a.status()
 		reply(map[string]any{"stats": s, "events": l})
 	case "/start":
+		if a.slotID == 0 {
+			reply(map[string]string{"error": "NVR: use live slots 1–32"})
+			return
+		}
 		if r.Method != "POST" {
 			http.Error(w, "Method", 405)
 			return
@@ -1175,7 +1224,7 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		a.stop()
 		reply(map[string]bool{"ok": true})
 	case "/archive-traffic":
-		reply(map[string]uint64{"bytes": a.archiveBytes.Load()})
+		reply(map[string]uint64{"bytes": a.archiveBytes.Load() + archiveStreamBytes.Load()})
 	case "/clip":
 		a.serveClip(w, r)
 	case "/calendar", "/records", "/oldest", "/latest":
@@ -1268,6 +1317,12 @@ func openFolder(s string) {
 func main() {
 	exe, _ := os.Executable()
 	root := filepath.Dir(exe)
+	if len(os.Args) > 1 && os.Args[1] == "--hik-sdk-check" {
+		os.Exit(hikCheck(root))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--hik-sdk-worker" {
+		os.Exit(hikWorker(root))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--selftest" {
 		selftest()
 		return
