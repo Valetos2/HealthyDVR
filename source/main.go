@@ -31,7 +31,7 @@ import (
 //go:embed ui.html
 var page string
 
-const version = "0.1.5"
+const version = "0.1.6"
 const maxChannels = 32
 const rawLimit = 256 * 1024 * 1024
 
@@ -47,8 +47,11 @@ type Caps struct {
 	Iterations   int    `xml:"iterations"`
 	Irreversible bool   `xml:"isIrreversible"`
 	Salt         string `xml:"salt"`
+	SessionIDVersion int `xml:"sessionIDVersion"`
+	LongTerm *bool `xml:"isSessionIDValidLongTerm"`
 }
 type LoginResponse struct {
+	XMLName xml.Name
 	Session string `xml:"sessionID"`
 	Status  int    `xml:"statusValue"`
 }
@@ -57,6 +60,8 @@ type LoginReq struct {
 	User     string   `xml:"userName"`
 	Password string   `xml:"password"`
 	Session  string   `xml:"sessionID"`
+	SessionIDVersion int `xml:"sessionIDVersion,omitempty"`
+	LongTerm *bool `xml:"isSessionIDValidLongTerm,omitempty"`
 }
 type Options struct {
 	Address, User, Password, Codec string
@@ -71,6 +76,7 @@ type Options struct {
 type Stats struct {
 	Running                                                                      bool
 	Decoder string
+	GPUFallback bool
 	Reconnects, NetworkRecoveries, DecoderRecoveries int64
 	State, Codec, Error, Folder                                                  string
 	Channels                                                                     []Channel
@@ -229,7 +235,7 @@ func baseURL(s string) (*url.URL, error) {
 func client() *http.Client {
 	return &http.Client{Timeout: 12 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true, MaxResponseHeaderBytes: 65536, DialContext: (&net.Dialer{Timeout: 8 * time.Second}).DialContext}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
-func api(ctx context.Context, c *http.Client, u *url.URL, method, path, session string, body []byte, l *logger) ([]byte, error) {
+func api(ctx context.Context, c *http.Client, u *url.URL, method, path, session string, body []byte, l *logger, responseHeaders ...*http.Header) ([]byte, error) {
 	p := strings.SplitN(path, "?", 2)[0]
 	l.add("DEBUG", "http.request", map[string]any{"method": method, "path": p, "body_bytes": len(body), "session_present": session != ""})
 	st := time.Now()
@@ -244,7 +250,8 @@ func api(ctx context.Context, c *http.Client, u *url.URL, method, path, session 
 		r.Header.Set("Content-Type", "application/xml; charset=UTF-8")
 	}
 	if session != "" {
-		r.AddCookie(&http.Cookie{Name: "WebSession", Value: session})
+		cookie,e:=hikCookieHeader(session);if e!=nil{return nil,e}
+		r.Header.Set("Cookie",cookie)
 	}
 	res, e := c.Do(r)
 	if e != nil {
@@ -252,6 +259,8 @@ func api(ctx context.Context, c *http.Client, u *url.URL, method, path, session 
 	}
 	defer res.Body.Close()
 	b, e := io.ReadAll(io.LimitReader(res.Body, 2<<20))
+	if len(responseHeaders)>0&&responseHeaders[0]!=nil{*responseHeaders[0]=res.Header.Clone()}
+	if hikDiagnosticPath(p)&&e==nil{hikReport(l,p,res,b)}
 	l.add("INFO", "http.response", map[string]any{"path": p, "status": res.StatusCode, "bytes": len(b), "content_type": res.Header.Get("Content-Type"), "ms": time.Since(st).Milliseconds()})
 	if e != nil {
 		return nil, e
@@ -277,13 +286,25 @@ func authenticate(ctx context.Context, c *http.Client, u *url.URL, o Options, l 
 	if xml.Unmarshal(b, &cap) != nil || cap.Session == "" || cap.Challenge == "" || cap.Iterations < 1 || cap.Iterations > 100000 {
 		return "", errors.New("unsupported sessionLogin capability XML")
 	}
-	l.add("DEBUG", "auth.capabilities", map[string]any{"iterations": cap.Iterations, "irreversible": cap.Irreversible, "salt_present": cap.Salt != ""})
-	payload, _ := xml.Marshal(LoginReq{User: o.User, Password: encodePwd(o.User, o.Password, cap), Session: cap.Session})
-	b, e = api(ctx, c, u, "POST", "/ISAPI/Security/sessionLogin?timeStamp="+strconv.FormatInt(time.Now().UnixMilli(), 10), "", payload, l)
+	l.add("DEBUG", "auth.capabilities", map[string]any{"iterations": cap.Iterations, "irreversible": cap.Irreversible, "salt_present": cap.Salt != "","session_id_version":cap.SessionIDVersion,"long_term":cap.LongTerm})
+	login:=LoginReq{User:o.User,Password:encodePwd(o.User,o.Password,cap),Session:cap.Session}
+	if cap.SessionIDVersion==2{short:=false;login.SessionIDVersion=2;login.LongTerm=&short;l.add("INFO","auth.v2_trial","capability-advertised v2; single login attempt")}
+	payload,_:=xml.Marshal(login)
+	var headers http.Header
+	b,e=api(ctx,c,u,"POST","/ISAPI/Security/sessionLogin?timeStamp="+strconv.FormatInt(time.Now().UnixMilli(),10),"",payload,l,&headers)
 	if e != nil {
 		return "", e
 	}
 	var r LoginResponse
+	if cap.SessionIDVersion==2{
+		if xml.Unmarshal(b,&r)!=nil||(r.XMLName.Local!="SessionLogin"&&r.XMLName.Local!="SessionUserCheck")||(r.Status!=0&&r.Status!=200){l.add("WARN","auth.v2_rejected",map[string]any{"status":r.Status,"session_present":r.Session!=""});return "",errors.New("sessionLogin v2 rejected; no automatic retries")}
+		s,e:=hikV2Session(headers,r.Session);if e!=nil{return "",e}
+		info,e:=api(ctx,c,u,"GET","/ISAPI/System/deviceInfo",s,nil,l)
+		var device struct{XMLName xml.Name}
+		if e!=nil||xml.Unmarshal(info,&device)!=nil||device.XMLName.Local!="DeviceInfo"{return "",errors.New("sessionLogin v2: session not verified by deviceInfo; no automatic retries")}
+		l.add("INFO","auth.v2_verified","read-only deviceInfo succeeded")
+		return s,nil
+	}
 	if xml.Unmarshal(b, &r) != nil || r.Status != 200 || r.Session == "" {
 		l.add("WARN", "auth.rejected", map[string]any{"status": r.Status, "session_present": r.Session != ""})
 		return "", errors.New("sessionLogin rejected or unsupported response; no automatic retries")
@@ -291,32 +312,20 @@ func authenticate(ctx context.Context, c *http.Client, u *url.URL, o Options, l 
 	l.add("INFO", "auth.success", nil)
 	return r.Session, nil
 }
-func fetchChannels(ctx context.Context, c *http.Client, u *url.URL, s string, l *logger) []Channel {
-	b, e := api(ctx, c, u, "GET", "/ISAPI/System/Video/inputs/channels", s, nil, l)
-	if e != nil {
-		l.add("WARN", "channels.unavailable", e.Error())
-		return nil
+func fetchChannels(ctx context.Context,c *http.Client,u *url.URL,s string,l *logger)[]Channel{
+	for _,path:=range []string{"/ISAPI/System/Video/inputs/channels","/ISAPI/ContentMgmt/InputProxy/channels"}{
+		b,e:=api(ctx,c,u,"GET",path,s,nil,l);if e!=nil{l.add("WARN","channels.unavailable",e.Error());continue}
+		ch,e:=hikParseChannels(b);if e!=nil{l.add("WARN","channels.parse",e.Error());continue}
+		if len(ch)>0{ids:=[]int{};for _,x:=range ch{ids=append(ids,x.ID)};l.add("INFO","channels.enumerated",map[string]any{"path":path,"ids":ids});return ch}
 	}
-	var r struct {
-		Ch []Channel `xml:"VideoInputChannel"`
-	}
-	if e = xml.Unmarshal(b, &r); e != nil {
-		l.add("WARN", "channels.parse", e.Error())
-		return nil
-	}
-	ids := []int{}
-	channels := make([]Channel, 0, maxChannels)
-	seen := map[int]bool{}
-	for _, ch := range r.Ch {
-		if ch.ID < 1 || ch.ID > 1024 || seen[ch.ID] {
-			continue
-		}
-		seen[ch.ID] = true
-		ids = append(ids, ch.ID)
-		channels = append(channels, ch)
-	}
-	l.add("INFO", "channels.enumerated", ids)
-	return channels
+	return nil
+}
+func hikParseChannels(b []byte)([]Channel,error){
+	var r struct{Analog []Channel `xml:"VideoInputChannel"`;IP []Channel `xml:"InputProxyChannel"`}
+	if e:=xml.Unmarshal(b,&r);e!=nil{return nil,errors.New("invalid channel list XML")}
+	channels:=make([]Channel,0,maxChannels);seen:=map[int]bool{}
+	for _,ch:=range append(r.Analog,r.IP...){if ch.ID<1||ch.ID>1024||seen[ch.ID]{continue};seen[ch.ID]=true;channels=append(channels,ch)}
+	return channels,nil
 }
 func playBody(channel int, sub bool) []byte {
 	b := make([]byte, 44)
@@ -343,10 +352,8 @@ func streamConnect(ctx context.Context, u *url.URL, session string, o Options, l
 	fail := func(e error) (net.Conn, *http.Response, error) { conn.Close(); return nil, nil, e }
 	b := playBody(o.Channel, o.Sub)
 	h, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
-	if strings.ContainsAny(session, "\r\n; ") {
-		return fail(errors.New("unexpected session format"))
-	}
-	header := fmt.Sprintf("GET /SDK/play HTTP/1.1\r\nHOST: %s\r\nUser-Agent: NS-HTTP/1.0\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\nAccept-Language: ZH-cn;zh;q=0.5\r\nAccept-Charset: gb2312,utf8;q=0.7,*;q=0.7\r\nCookie: WebSession=%s\r\nConnection: keep-alive\r\nContent-Type: application/octet-stream\r\nContent-Length: 44\r\n\r\n", h, session)
+	cookie,ce:=hikCookieHeader(session);if ce!=nil{return fail(ce)}
+	header := fmt.Sprintf("GET /SDK/play HTTP/1.1\r\nHOST: %s\r\nUser-Agent: NS-HTTP/1.0\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\nAccept-Language: ZH-cn;zh;q=0.5\r\nAccept-Charset: gb2312,utf8;q=0.7,*;q=0.7\r\nCookie: %s\r\nConnection: keep-alive\r\nContent-Type: application/octet-stream\r\nContent-Length: 44\r\n\r\n", h, cookie)
 	l.add("DEBUG", "stream.request", map[string]any{"method": "GET", "path": "/SDK/play", "body_hex": hex.EncodeToString(b), "host_header": h})
 	conn.SetDeadline(time.Now().Add(12 * time.Second))
 	if _, e = conn.Write(append([]byte(header), b...)); e != nil {
@@ -405,6 +412,7 @@ type parser struct {
 	counts     Stats
 	lastSeq    [128]uint16
 	haveSeq    [128]bool
+	rtpSeq map[uint64]uint16
 	fu         []byte
 	fuValid    bool
 	seen       map[int]bool
@@ -465,6 +473,7 @@ func (p *parser) consume(r io.Reader) error {
 		p.counts.Bytes += int64(n)
 		p.counts.Packets++
 		if rbuf[0]>>6 != 2 {
+			f.captureInner("non-rtp",p.counts.Bytes-int64(n),packet)
 			p.counts.Dropped++
 			p.report(false)
 			continue
@@ -472,25 +481,33 @@ func (p *parser) consume(r io.Reader) error {
 		pt := int(rbuf[1] & 127)
 		seq := binary.BigEndian.Uint16(rbuf[2:4])
 		ts := binary.BigEndian.Uint32(rbuf[4:8])
-		if p.haveSeq[pt] && seq != p.lastSeq[pt]+1 {
+		ssrc:=binary.BigEndian.Uint32(rbuf[8:12])
+		key:=uint64(ssrc)<<8|uint64(pt)
+		if p.rtpSeq==nil{p.rtpSeq=map[uint64]uint16{}}
+		prev,seen:=p.rtpSeq[key]
+		if seen && seq != prev+1 {
 			p.counts.Gaps++
 			if pt == 96 {
 				p.fuValid = false
 				p.fu = nil
 			}
 			if p.counts.Gaps <= 20 || p.trace {
-				p.l.add("DEBUG", "rtp.sequence_change", map[string]any{"previous": p.lastSeq[pt], "current": seq, "pt": pt})
+				p.l.add("DEBUG", "rtp.sequence_change", map[string]any{"previous":prev,"current":seq,"pt":pt,"ssrc":fmt.Sprintf("%08x",ssrc)})
 			}
 		}
-		p.haveSeq[pt] = true
-		p.lastSeq[pt] = seq
+		if seen||len(p.rtpSeq)<256{
+			if !seen{p.l.add("INFO","rtp.source",map[string]any{"pt":pt,"ssrc":fmt.Sprintf("%08x",ssrc)})}
+			p.rtpSeq[key]=seq
+		}
 		off := 12 + int(rbuf[0]&15)*4
 		if off > len(rbuf) {
+			f.captureInner("invalid-csrc",p.counts.Bytes-int64(n),packet)
 			p.counts.Dropped++
 			continue
 		}
 		if rbuf[0]&16 != 0 {
 			if off+4 > len(rbuf) {
+				f.captureInner("invalid-extension",p.counts.Bytes-int64(n),packet)
 				p.counts.Dropped++
 				continue
 			}
@@ -501,6 +518,7 @@ func (p *parser) consume(r io.Reader) error {
 			end -= int(rbuf[end-1])
 		}
 		if end <= off {
+			f.captureInner("invalid-payload",p.counts.Bytes-int64(n),packet)
 			p.counts.Dropped++
 			continue
 		}
@@ -515,9 +533,11 @@ func (p *parser) consume(r io.Reader) error {
 		switch pt {
 		case 96:
 			p.counts.Video++
+			beforeDropped:=p.counts.Dropped
 			if e := p.video(payload); e != nil {
 				return e
 			}
+			if p.counts.Dropped>beforeDropped{f.captureInner("unsupported-or-malformed-nal",p.counts.Bytes-int64(n),packet)}
 		case 0:
 			if p.counts.Audio == 0 {
 				p.l.add("INFO", "audio.assumed_codec", map[string]any{"codec": "G.711 mu-law (RTP PT0)", "rate": 8000, "payload_bytes": len(payload)})
@@ -528,6 +548,7 @@ func (p *parser) consume(r io.Reader) error {
 			}
 		default:
 			p.counts.Other++
+			f.captureInner("unknown-rtp-type",p.counts.Bytes-int64(n),packet)
 		}
 		p.report(false)
 	}
@@ -714,7 +735,7 @@ func (a *app) run(ctx context.Context, o Options, u *url.URL, l *logger) {
 		if errors.Is(err,errPreviewGPU)&&previewGPU(o){
 			l.add("WARN","decoder.gpu_fallback",err.Error())
 			o.Decoder="cpu"
-			a.update(func(s *Stats){s.State="Переход на CPU";s.Error="";s.Decoder=previewMode(o)})
+			a.update(func(s *Stats){s.State="Переход на CPU";s.Error="";s.Decoder=previewMode(o);s.GPUFallback=true})
 			continue
 		}
 		if attempt >= 3 || o.Archive {
@@ -1174,6 +1195,8 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]bool{"ok": true})
 	case "/probe":
 		a.serveProbe(w, r)
+	case "/nvr-probe":
+		a.serveNVRProbe(w,r)
 	case "/dahua-index":
 		a.serveDahuaIndex(w, r)
 	case "/ui-event":

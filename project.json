@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "HealthyDVR",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "license": "LicenseRef-HealthyDVR-Free-Distribution-1.0",
   "repository": "https://github.com/Valetos2/HealthyDVR",
   "branches": {
@@ -34,7 +34,8 @@
     "authentication": [
       "main.go",
       "probe.go",
-      "dahua.go"
+      "dahua.go",
+      "hik_nvr.go"
     ],
     "archive_index": [
       "archive.go",
@@ -104,6 +105,17 @@
       "audio": "experimental G.711 A-law mono 8000 Hz, observed 0x83 extension",
       "keepalive": "RPC 25s + vendor media method=2 every 40s; inner Host 8086, Cseq response tracking; STOP method=3 best effort",
       "archive_preview": "HTTP CGI loadfile.cgi startLoad; video-only shared timeline (experimental) and independent short clip; no archive audio or export"
+    },
+    "experimental_hikvision_nvr": {
+      "authentication": "advertised v2 trial with verified DeviceInfo",
+      "diagnostics": "explicit read-only Digest GET MD5/SHA-256 and safe XML schema",
+      "channels": "InputProxy fallback; ignore XML size",
+      "unverified": [
+        "v2 on target firmware",
+        "legacy SDK transport on NVR",
+        "archive",
+        "RTSP"
+      ]
     }
   },
   "local_api": {
@@ -124,7 +136,8 @@
     "preferences": "/settings",
     "ffmpeg": "/ffmpeg",
     "dahua_index": "/dahua-index",
-    "ui_event": "/ui-event"
+    "ui_event": "/ui-event",
+    "nvr_probe": "/nvr-probe"
   },
   "limits": {
     "ui_channels": 32,

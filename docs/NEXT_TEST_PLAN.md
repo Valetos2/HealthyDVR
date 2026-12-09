@@ -42,3 +42,7 @@ Owner requested implementation after logs11. Settings collapsed on successful pr
 ## 7. Follow-up after 0.1.5 — GPU fallback UI
 
 Owner request (2026-12-09): when D3D11VA initialization or decoding fails and a live session falls back to CPU, the global decoder selector must visibly return to CPU and save that preference. Use explicit backend fallback state/event rather than guessing from FPS or a generic network error. Do not trigger a restart of working cameras just by changing the selector programmatically; existing successful GPU sessions may continue until manually restarted, while future starts use CPU. Log the fallback and retain the user's ability to deliberately retry D3D11VA. Verify simultaneous camera fallbacks and no repeated preference writes. Implement in the next build, not during the current overnight 0.1.5 Hikvision test.
+
+## 8. 0.1.6 TEST
+
+Explicit backend GPUFallback flag and UI handling added; saves CPU on first observed fallback per channel generation, does not restart healthy sessions. Expanded protocol research to inner packets and RTP sequence keyed by SSRC+PT. NVR diagnostics and experimental v2 login in docs/HIKVISION_NVR_RESEARCH.md. 5 FPS timestamp issue, Dahua GOP recovery and native VOD remain open. No claim of on-device verification.

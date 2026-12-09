@@ -48,7 +48,7 @@ func (f *liveFramer) before() []byte {
 }
 func livePacketMeta(b []byte)map[string]any{
 	if !plausibleLiveRTP(b){return nil}
-	return map[string]any{"size":len(b),"pt":b[5]&127,"seq":binary.BigEndian.Uint16(b[6:8]),"timestamp":binary.BigEndian.Uint32(b[8:12])}
+	return map[string]any{"size":len(b),"pt":b[5]&127,"seq":binary.BigEndian.Uint16(b[6:8]),"timestamp":binary.BigEndian.Uint32(b[8:12]),"ssrc":fmt.Sprintf("%08x",binary.BigEndian.Uint32(b[12:16]))}
 }
 
 func liveLength(h []byte) int {
@@ -208,4 +208,28 @@ func (f *liveFramer) next(offset int64) ([]byte, int, error) {
 	f.remember(packet)
 	if f.research{f.lastPacket=livePacketMeta(packet)}
 	return packet, skipped, nil
+}
+
+// Research mode also samples internally unrecognized packets, without
+// changing validation or reading ahead. Shares the existing 8-file budget.
+func(f *liveFramer)captureInner(reason string,offset int64,packet []byte){
+	if !f.research||f.l.enabled==nil||!f.l.enabled.Load()||len(packet)<16{return}
+	meta:=livePacketMeta(packet)
+	key:=fmt.Sprintf("inner/%s/%02x/%02x",reason,packet[4]>>6,packet[5]&127)
+	if meta!=nil{key+=fmt.Sprintf("/%08x",binary.BigEndian.Uint32(packet[12:16]))}
+	if f.l.researchKeys==nil{f.l.researchKeys=map[string]int{}}
+	if n,ok:=f.l.researchKeys[key];ok{n++;f.l.researchKeys[key]=n;if n&(n-1)==0{f.l.add("INFO","packet.research.repeat",map[string]any{"signature":key,"count":n,"offset":offset})};return}
+	if len(f.l.researchKeys)>=8{return}
+	f.l.researchKeys[key]=1
+	if f.l.folder==""{return}
+	history:=f.before()
+	if len(history)>=len(packet){history=history[:len(history)-len(packet)]}else{history=nil}
+	after:=append([]byte(nil),packet...)
+	n:=min(liveResyncLimit-len(after),f.r.Buffered());if n>0{b,_:=f.r.Peek(n);after=append(after,b...)}
+	m:=map[string]any{"kind":"inner","reason":reason,"offset":offset,"signature":key,"packet_bytes":len(packet),"before_bytes":len(history),"after_bytes":len(after),"after_complete":len(after)==liveResyncLimit,"rtp":meta}
+	data,e:=json.Marshal(map[string]any{"meta":m,"before_hex":hex.EncodeToString(history),"after_hex":hex.EncodeToString(after)})
+	name:=fmt.Sprintf("research-%02d.json",len(f.l.researchKeys))
+	if e==nil{e=os.MkdirAll(f.l.folder,0700)};if e==nil{e=os.WriteFile(filepath.Join(f.l.folder,name),data,0600)}
+	if e!=nil{f.l.add("WARN","packet.research.write_failed","cannot save sample");return}
+	m["file"]=name;f.l.add("INFO","packet.research",m)
 }

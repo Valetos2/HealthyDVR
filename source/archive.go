@@ -88,11 +88,9 @@ func archiveConnect(ctx context.Context, u *url.URL, session string, o Options, 
 	}
 	fail := func(e error) (net.Conn, *http.Response, error) { conn.Close(); return nil, nil, e }
 	h, _, _ := net.SplitHostPort(conn.RemoteAddr().String())
-	if strings.ContainsAny(session, "\r\n; ") {
-		return fail(errors.New("unexpected session format"))
-	}
+	cookie,ce:=hikCookieHeader(session);if ce!=nil{return fail(ce)}
 	conn.SetDeadline(time.Now().Add(12 * time.Second))
-	header := fmt.Sprintf("GET /SDK/playback HTTP/1.1\r\nHOST: %s\r\nUser-Agent: NS-HTTP/1.0\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,*.*;q=0.8\r\nAccept-Language: ZH-cn;zh;q=0.5\r\nAccept-Charset: gb2312,utf8;q=0.7,*;q=0.7\r\nCookie: WebSession=%s\r\nConnection: keep-alive\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n", h, session, len(b))
+	header := fmt.Sprintf("GET /SDK/playback HTTP/1.1\r\nHOST: %s\r\nUser-Agent: NS-HTTP/1.0\r\nAccept: text/html,application/xhtml+xml,application/xml;q=0.9,*.*;q=0.8\r\nAccept-Language: ZH-cn;zh;q=0.5\r\nAccept-Charset: gb2312,utf8;q=0.7,*;q=0.7\r\nCookie: %s\r\nConnection: keep-alive\r\nContent-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n", h, cookie, len(b))
 	l.add("DEBUG", "archive.request", map[string]any{"body_hex": hex.EncodeToString(b), "from": o.From, "to": o.To})
 	if _, e = conn.Write(append([]byte(header), b...)); e != nil {
 		return fail(e)

@@ -256,7 +256,7 @@ func (a *app) runDahuaResilient(ctx context.Context,o Options,u *url.URL,l *logg
 		if ctx.Err()!=nil{return ctx.Err()}
 		if errors.Is(err,errPreviewGPU)&&previewGPU(o){
 			l.add("WARN","decoder.gpu_fallback",err.Error());o.Decoder="cpu";attempt++
-			a.update(func(s *Stats){s.Decoder=previewMode(o);s.State="Переход на CPU";s.Error=""})
+			a.update(func(s *Stats){s.Decoder=previewMode(o);s.State="Переход на CPU";s.Error="";s.GPUFallback=true})
 			continue
 		}
 		if !errors.Is(err,errDahuaMediaEnded)&&!(attempt>0&&dahuaTransient(err)){return err}

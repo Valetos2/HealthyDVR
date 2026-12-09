@@ -1,7 +1,7 @@
 package main
 import("encoding/json";"net/http";"os";"path/filepath";"sync";"time")
 var uiLogMu sync.Mutex
-var uiActions=map[string]bool{"connect":true,"disconnect":true,"quit":true,"channel":true,"mode":true,"stream":true,"codec":true,"speaker":true,"seek":true,"speed":true,"day":true,"monthPrev":true,"monthNext":true,"refreshCalendar":true,"start":true,"stop":true,"decoderMode":true,"cpuThreads":true,"previewFPS":true,"fpsLimit":true,"logging":true,"trace":true,"raw":true,"research":true,"vendor":true,"ffCheck":true,"ffInstall":true,"ffRollback":true,"hold":true,"dahuaIndex":true,"dahuaPlay":true,"dahuaStop":true}
+var uiActions=map[string]bool{"connect":true,"nvrDiag":true,"disconnect":true,"quit":true,"channel":true,"mode":true,"stream":true,"codec":true,"speaker":true,"seek":true,"speed":true,"day":true,"monthPrev":true,"monthNext":true,"refreshCalendar":true,"start":true,"stop":true,"decoderMode":true,"cpuThreads":true,"previewFPS":true,"fpsLimit":true,"logging":true,"trace":true,"raw":true,"research":true,"vendor":true,"ffCheck":true,"ffInstall":true,"ffRollback":true,"hold":true,"dahuaIndex":true,"dahuaPlay":true,"dahuaStop":true}
 type uiEvent struct {Action string; Channel int; Value string; Day string; Second *float64; ClientMS int64}
 func(a *app) serveUIEvent(w http.ResponseWriter,r *http.Request){
 	if r.Method!="POST"{http.Error(w,"Method",405);return}
