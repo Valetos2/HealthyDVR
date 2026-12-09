@@ -46,3 +46,7 @@ Owner request (2026-12-09): when D3D11VA initialization or decoding fails and a 
 ## 8. 0.1.6 TEST
 
 Explicit backend GPUFallback flag and UI handling added; saves CPU on first observed fallback per channel generation, does not restart healthy sessions. Expanded protocol research to inner packets and RTP sequence keyed by SSRC+PT. NVR diagnostics and experimental v2 login in docs/HIKVISION_NVR_RESEARCH.md. 5 FPS timestamp issue, Dahua GOP recovery and native VOD remain open. No claim of on-device verification.
+
+## Contributor credits for future stable releases
+
+Owner request: retain Valentin Kozin's original author and free-distribution notice in the periodic authorNotice (every 10 minutes for 15 seconds). When external contributions are accepted into a stable release, add a second line «При поддержке: ...» with the contributors' preferred public names/handles. Preserve original commit authorship and maintain CONTRIBUTORS.md with actual contributions. Do not list proposed/unmerged code as accepted contributions. Dimm is the first prospective contributor; confirm display name and accepted contribution before adding the in-app credit. Keep the notice overlay compact, without increasing the permanent header height; adapt to narrow windows and longer contributor lists. Apply when promoting the relevant changes to main, not as a standalone stable release now.
