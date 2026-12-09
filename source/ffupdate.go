@@ -34,6 +34,7 @@ type updateState struct {
 
 var updateMu sync.Mutex
 var updateStatus updateState
+var ffMutating bool
 
 func ffVersion(ctx context.Context, p string) string {
 	if p == "" {
@@ -79,11 +80,20 @@ func ffText(ctx context.Context, u string) (string, error) {
 }
 func (a *app) serveFFmpeg(w http.ResponseWriter, r *http.Request) {
 	reply := func(v any) { json.NewEncoder(w).Encode(v) }
+	if r.Method == "POST" {
+		dependencyGate.Lock()
+		defer dependencyGate.Unlock()
+		if sdkBusy {
+			reply(map[string]string{"error": "Дождитесь завершения установки SDK"})
+			return
+		}
+	}
 	updateMu.Lock()
 	if r.Method == "GET" {
 		s := updateStatus
+		mutating := ffMutating
 		updateMu.Unlock()
-		if !s.Running {
+		if !mutating {
 			ctx, c := context.WithTimeout(r.Context(), 5*time.Second)
 			s.Installed = ffVersion(ctx, findFFmpeg(a.root))
 			c()
@@ -118,6 +128,7 @@ func (a *app) serveFFmpeg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	updateStatus = updateState{Running: true, Stage: "Проверка"}
+	ffMutating = q.Action != "check"
 	done := a.jobStart()
 	updateMu.Unlock()
 	go func() {
@@ -126,11 +137,16 @@ func (a *app) serveFFmpeg(w http.ResponseWriter, r *http.Request) {
 		if a.life != nil {
 			base = a.life.ctx
 		}
-		ctx, c := context.WithTimeout(base, 20*time.Minute)
+		timeout := 20 * time.Minute
+		if q.Action == "check" {
+			timeout = 20 * time.Second
+		}
+		ctx, c := context.WithTimeout(base, timeout)
 		defer c()
 		e := a.updateFF(ctx, q.Action)
 		updateMu.Lock()
 		updateStatus.Running = false
+		ffMutating = false
 		if e != nil {
 			updateStatus.Error = e.Error()
 			updateStatus.Stage = "Ошибка"

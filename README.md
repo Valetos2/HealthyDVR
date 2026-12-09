@@ -1,3 +1,12 @@
+**Программа здорового человека для HIK видеорегистраторов.**
+
+> **Hikvision NVR fork (0.0.9-nvr.10, experimental).** Ветка `hikvision-nvr-sdk` на базе v0.0.9:
+> Hikvision NVR (DS-7732NXI-I4/S) через HCNetSDK с ключом Hik-Connect — Live, архив
+> (непрерывный поток как в iVMS, перемотка, скорости 0.25–8×), экспорт MP4, новая
+> компоновка UI. SDK DLL и FFmpeg в репозиторий не входят — устанавливаются из
+> Settings (оригинальный ZIP Hikvision проверяется по SHA-256). Подробности:
+> [docs/README-NVR.txt](docs/README-NVR.txt).
+
 # HealthyDVR 0.0.9
 
 **Программа здорового человека для старых видеорегистраторов.**

@@ -1,54 +1,57 @@
 {
   "schema_version": 1,
-  "name": "HealthyDVR",
-  "version": "0.0.9",
+  "name": "HealthyDVR — Hikvision NVR client (modified release candidate)",
+  "version": "0.0.9-nvr.10",
   "license": "LicenseRef-HealthyDVR-Free-Distribution-1.0",
-  "repository": "https://github.com/Valetos2/HealthyDVR",
-  "branches": {
-    "release": "main",
-    "experimental": "test"
-  },
   "runtime": {
     "language": "Go",
     "minimum_go": "1.23",
     "module": "legacycctv",
     "dependencies": [
       "Go standard library",
-      "external FFmpeg"
+      "FFmpeg (optional, local install through Settings)",
+      "Hikvision HCNetSDK V6.1.11.40 build 20260922 Win64 (separate vendor component)"
     ],
     "target": "windows/amd64",
-    "executable": "HealthyDVR.exe",
-    "listen": "127.0.0.1:47683",
-    "ui": "source/ui.html"
+    "executable": "HealthyDVR-NVR.exe",
+    "listen": "127.0.0.1:47684",
+    "ui": "source/ui.html",
+    "sdk_worker": "--hik-sdk-worker",
+    "sdk_check": "--hik-sdk-check"
   },
   "entrypoints": {
     "backend": "source/main.go",
     "build": "build.ps1",
-    "agent_instructions": "AGENTS.md",
-    "user_documentation": "README.md",
+    "agent_instructions": "AGENTS-original.md",
+    "user_documentation": "README-NVR.txt",
     "ci": ".github/workflows/release.yml"
   },
   "source_map": {
     "authentication": [
-      "main.go",
+      "nvr.go",
       "probe.go"
     ],
     "archive_index": [
       "archive.go",
-      "oldest.go"
+      "oldest.go",
+      "hik_capture.go"
     ],
     "preview": [
       "main.go",
       "live_framing.go",
       "clip.go",
       "picture.go",
-      "psaudio.go"
+      "psaudio.go",
+      "hik_bridge.go",
+      "hik_worker_windows.go",
+      "hik_media.go"
     ],
     "export": [
       "export.go",
       "stitch.go",
       "mosaic.go",
-      "audio_spool.go"
+      "audio_spool.go",
+      "hik_export.go"
     ],
     "ffmpeg": [
       "ffupdate.go"
@@ -66,25 +69,27 @@
       "make_icon.py",
       "healthydvr.ico",
       "icon_windows_amd64.syso"
+    ],
+    "dependency_settings": [
+      "hik_settings.go",
+      "hik_manifest.json",
+      "hik_check_windows.go",
+      "ffupdate.go",
+      "settings.go"
     ]
   },
   "protocols": {
-    "supported_family": "legacy Hikvision-compatible DVR HTTP SDK + ISAPI",
-    "live": "IMKH framed RTP",
-    "archive": "framed MPEG-PS",
+    "supported_family": "Hikvision DS-7732NXI-I4/S (target firmware V4.40.416 build 210108; real-device verification pending)",
+    "live": "RTSP TCP, FFmpeg JPEG preview",
     "video": [
       "H.264",
       "HEVC"
     ],
-    "audio": [
-      "G.711 mu-law 8 kHz",
-      "AAC export"
-    ],
+    "audio": [],
     "unverified": [
-      "other DVR/NVR firmware",
-      "arbitrary IP cameras",
-      "ONVIF",
-      "RTSP"
+      "real NVR live playback",
+      "Windows runtime",
+      "archive/export (disabled)"
     ]
   },
   "local_api": {
@@ -154,5 +159,13 @@
     "disk cache",
     "cross-day export"
   ],
-  "previous_release_license": "MIT (versions through 0.0.7 as originally published)"
+  "previous_release_license": "MIT (versions through 0.0.7 as originally published)",
+  "local_test": {
+    "max_live_slots": 4,
+    "max_discovered_channels": 32,
+    "default_stream": "sub",
+    "archive_enabled": false,
+    "original_version": "0.0.9"
+  },
+  "upstream_repository": "https://github.com/Valetos2/HealthyDVR"
 }

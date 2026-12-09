@@ -61,7 +61,7 @@ func startTray(a *app) {
 	defer runtime.UnlockOSThread()
 	const trayMsg = 0x8001
 	instance, _, _ := kernel32.NewProc("GetModuleHandleW").Call(0)
-	name, _ := syscall.UTF16PtrFromString("LegacyCCTVBridgeTray")
+	name, _ := syscall.UTF16PtrFromString("HealthyDVRNVRTestTray")
 	icon := win("LoadIconW", instance, 1)
 	if icon == 0 {
 		icon = win("LoadIconW", 0, 32512)
@@ -112,7 +112,7 @@ func startTray(a *app) {
 	trayWindow.Store(hwnd)
 	defer trayWindow.Store(0)
 	n = notifyIcon{Size: uint32(unsafe.Sizeof(notifyIcon{})), Wnd: hwnd, ID: 1, Flags: 7, Callback: trayMsg, Icon: icon}
-	copy(n.Tip[:], syscall.StringToUTF16("HealthyDVR"))
+	copy(n.Tip[:], syscall.StringToUTF16("HealthyDVR NVR Test"))
 	notify.Call(0, uintptr(unsafe.Pointer(&n)))
 	var m msg
 	for {

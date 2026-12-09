@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -22,6 +21,11 @@ func (a *app) serveProbe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+	if e := validateEncryptionKey(o.EncryptionKey); e != nil {
+		reply(map[string]string{"error": e.Error()})
+		return
+	}
+	o.EncryptionKey = "" // ISAPI discovery never uses the encryption key.
 	if strings.TrimSpace(o.Address) == "" || o.User == "" || o.Password == "" {
 		reply(map[string]string{"error": "Введите адрес, логин и пароль"})
 		return
@@ -41,31 +45,12 @@ func (a *app) serveProbe(w http.ResponseWriter, r *http.Request) {
 	defer c.CloseIdleConnections()
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	session, e := authenticate(ctx, c, u, o, l)
+	channels, e := nvrProbe(ctx, c, u, o, l)
 	o.Password = ""
 	if e != nil {
-		msg := e.Error()
-		switch {
-		case strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "HTTP 403") || strings.Contains(msg, "sessionLogin rejected"):
-			msg = "Авторизация отклонена. Проверьте логин, пароль и права пользователя: " + msg
-		case strings.Contains(msg, "network error"):
-			msg = "Регистратор недоступен. Проверьте адрес, порт и соединение: " + msg
-		default:
-			msg = "Проверка протокола не пройдена: " + msg
-		}
-		l.add("ERROR", "probe.failed", msg)
-		reply(map[string]string{"error": msg})
+		l.add("ERROR", "probe.failed", e.Error())
+		reply(map[string]string{"error": e.Error()})
 		return
 	}
-	channels := fetchChannels(ctx, c, u, session, l)
-	lc, cc := context.WithTimeout(context.Background(), 4*time.Second)
-	defer cc()
-	_, e = api(lc, c, u, "PUT", "/ISAPI/Security/sessionLogout", session, nil, l)
-	result := map[string]any{"ok": true, "channels": channels}
-	if e != nil {
-		l.add("WARN", "probe.logout", e.Error())
-		result["warning"] = fmt.Sprint("Не подтверждён выход из тестовой сессии")
-	}
-	result["events"] = l.snapshot()
-	reply(result)
+	reply(map[string]any{"ok": true, "channels": channels, "events": l.snapshot()})
 }

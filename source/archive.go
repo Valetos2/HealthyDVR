@@ -158,7 +158,7 @@ func (a *app) archiveQuery(ctx context.Context, o ArchiveOptions, kind string) (
 	if e != nil {
 		return nil, e
 	}
-	if o.User == "" || o.Password == "" || o.Channel < 1 || o.Channel > 1024 {
+	if o.User == "" || o.Password == "" || o.Channel < 1 || o.Channel > maxChannels {
 		return nil, errors.New("invalid credentials or channel")
 	}
 	if o.Sub {
@@ -178,21 +178,12 @@ func (a *app) archiveQuery(ctx context.Context, o ArchiveOptions, kind string) (
 	l.add("INFO", "archive.index", map[string]any{"kind": kind, "channel": o.Channel, "day": o.Day, "year": o.Year, "month": o.Month})
 	c := client()
 	defer c.CloseIdleConnections()
-	session, e := authenticate(ctx, c, u, o.Options, l)
-	if e != nil {
-		return nil, e
-	}
-	defer func() {
-		lc, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-		defer cancel()
-		_, _ = api(lc, c, u, "PUT", "/ISAPI/Security/sessionLogout", session, nil, l)
-	}()
 	if kind == "oldest" || kind == "latest" {
 		hint, key := "", archiveBoundaryKey(strings.ToLower(u.String()), o.User, o.Channel, kind)
 		if a.settings != nil {
 			hint = a.settings.boundaryHint(key)
 		}
-		day, err := boundaryRecording(ctx, c, u, session, o, l, kind == "latest", hint)
+		day, err := boundaryRecording(ctx, c, u, "", o, l, kind == "latest", hint)
 		if err == nil && day != "" && ctx.Err() == nil && a.settings != nil {
 			if e := a.settings.rememberBoundary(key, day); e != nil {
 				l.add("WARN", "archive.boundary.cache", "cannot save boundary hint")
@@ -205,7 +196,7 @@ func (a *app) archiveQuery(ctx context.Context, o ArchiveOptions, kind string) (
 			return nil, errors.New("invalid month")
 		}
 		body := fmt.Sprintf("<trackDailyParam><year>%d</year><monthOfYear>%d</monthOfYear></trackDailyParam>", o.Year, o.Month)
-		b, e := api(ctx, c, u, "POST", fmt.Sprintf("/ISAPI/ContentMgmt/record/tracks/%d/dailyDistribution", track(o.Options)), session, []byte(body), l)
+		b, e := nvrRequest(ctx, c, u, o.Options, "POST", fmt.Sprintf("/ISAPI/ContentMgmt/record/tracks/%d/dailyDistribution", track(o.Options)), []byte(body), l)
 		if e != nil {
 			return nil, e
 		}
@@ -230,7 +221,7 @@ func (a *app) archiveQuery(ctx context.Context, o ArchiveOptions, kind string) (
 	all := []RecordSpan{}
 	for pos := 0; pos < 20000; {
 		body := fmt.Sprintf("<CMSearchDescription><searchID>%s</searchID><trackList><trackID>%d</trackID></trackList><timeSpanList><timeSpan><startTime>%s</startTime><endTime>%s</endTime></timeSpan></timeSpanList><maxResults>40</maxResults><searchResultPostion>%d</searchResultPostion><metadataList><metadataDescriptor>//recordType.meta.std-cgi.com</metadataDescriptor></metadataList></CMSearchDescription>", id, track(o.Options), day.Format(time.RFC3339), day.Add(24*time.Hour-time.Second).Format(time.RFC3339), pos)
-		b, e := api(ctx, c, u, "POST", "/ISAPI/ContentMgmt/search", session, []byte(body), l)
+		b, e := nvrRequest(ctx, c, u, o.Options, "POST", "/ISAPI/ContentMgmt/search", []byte(body), l)
 		if e != nil {
 			return nil, e
 		}

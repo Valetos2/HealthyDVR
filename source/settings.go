@@ -12,6 +12,9 @@ import (
 )
 
 type preferences struct {
+	MaxLiveSlots       int               `json:"maxLiveSlots"`
+	WallLayout         string            `json:"wallLayout"`
+	Borderless         bool              `json:"borderless"`
 	ArchiveBounds      map[string]string `json:"archiveBounds,omitempty"`
 	FPSLimit           bool              `json:"fpsLimit"`
 	FFCheckOnStart     bool              `json:"ffCheckOnStart"`
@@ -22,6 +25,8 @@ type preferences struct {
 	LogCollapsed       bool              `json:"logCollapsed"`
 	StatsCollapsed     bool              `json:"statsCollapsed"`
 	FragmentsCollapsed bool              `json:"fragmentsCollapsed"`
+	ArchiveCollapsed   bool              `json:"archiveCollapsed"`
+	CamerasCollapsed   bool              `json:"camerasCollapsed"`
 	Aspects            map[string]bool   `json:"aspects"`
 	AspectModes        map[string]string `json:"aspectModes"`
 }
@@ -33,7 +38,7 @@ type settingsStore struct {
 }
 
 func loadSettings(root string) *settingsStore {
-	s := &settingsStore{path: filepath.Join(root, "settings.json"), value: preferences{FPSLimit: true, Logging: false, Codecs: map[string]string{}, Aspect: true, Layout: "3", FragmentsCollapsed: true, Aspects: map[string]bool{}}}
+	s := &settingsStore{path: filepath.Join(root, "settings.json"), value: preferences{MaxLiveSlots: 4, WallLayout: "auto", FPSLimit: true, FFCheckOnStart: true, Logging: false, Codecs: map[string]string{}, Aspect: true, Layout: "3", FragmentsCollapsed: true, LogCollapsed: true, Aspects: map[string]bool{}}}
 	if b, e := os.ReadFile(s.path); e == nil {
 		_ = json.Unmarshal(b, &s.value)
 	}
@@ -42,6 +47,12 @@ func loadSettings(root string) *settingsStore {
 	}
 	if s.value.Aspects == nil {
 		s.value.Aspects = map[string]bool{}
+	}
+	if !validLiveLimit(s.value.MaxLiveSlots) {
+		s.value.MaxLiveSlots = 4
+	}
+	if !validWallLayout(s.value.WallLayout) {
+		s.value.WallLayout = "auto"
 	}
 	s.logging.Store(s.value.Logging)
 	return s
@@ -65,7 +76,24 @@ func (s *settingsStore) get() preferences {
 	}
 	return p
 }
+func validLiveLimit(n int) bool { return n == 4 || n == 8 || n == 16 || n == 32 }
+func validWallLayout(s string) bool {
+	switch s {
+	case "auto", "1", "4", "9", "16", "25", "36":
+		return true
+	}
+	return false
+}
 func (s *settingsStore) set(p preferences) error {
+	if p.MaxLiveSlots == 0 {
+		p.MaxLiveSlots = 4
+	}
+	if p.WallLayout == "" {
+		p.WallLayout = "auto"
+	}
+	if !validLiveLimit(p.MaxLiveSlots) || !validWallLayout(p.WallLayout) {
+		return fmt.Errorf("invalid live limit or layout")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(p.Codecs) > 4096 {

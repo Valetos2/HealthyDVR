@@ -58,7 +58,7 @@ func (a *app) serveClip(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad request", 400)
 		return
 	}
-	v, e := a.archiveClip(r.Context(), o)
+	v, e := a.hikArchiveClip(r.Context(), o)
 	if e != nil {
 		json.NewEncoder(w).Encode(map[string]string{"error": e.Error()})
 		return

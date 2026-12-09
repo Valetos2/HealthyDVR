@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const instanceAddr = "127.0.0.1:47683"
+const instanceAddr = "127.0.0.1:47684"
 
 type lifecycle struct {
 	mu      sync.Mutex
@@ -204,7 +204,7 @@ func instanceFile() (string, error) {
 	if e != nil {
 		return "", e
 	}
-	p = filepath.Join(p, "LegacyCCTVBridge")
+	p = filepath.Join(p, "HealthyDVR-NVR-Test")
 	if e = os.MkdirAll(p, 0700); e != nil {
 		return "", e
 	}
@@ -256,4 +256,18 @@ func runInstance(a *app) error {
 		select {}
 	}
 	return e
+}
+
+func (a *app) runningSlotCount() int {
+	a.slotsMu.Lock()
+	defer a.slotsMu.Unlock()
+	n := 0
+	for _, c := range a.slots {
+		c.mu.Lock()
+		if c.s.Running {
+			n++
+		}
+		c.mu.Unlock()
+	}
+	return n
 }
