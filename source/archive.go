@@ -192,15 +192,17 @@ func (a *app) archiveQuery(ctx context.Context, o ArchiveOptions, kind string) (
 	}
 	c := client()
 	defer c.CloseIdleConnections()
-	session, e := authenticate(ctx, c, u, o.Options, l)
-	if e != nil {
-		return nil, e
+	session:=""
+	if nativeTransport(o.Options){
+		if kind!="calendar"&&kind!="records"{return nil,errors.New("SDK: поиск границ архива пока не проверен")}
+	}else{
+		session,e=authenticate(ctx,c,u,o.Options,l);if e!=nil{return nil,e}
+		defer func(){lc,cancel:=context.WithTimeout(context.Background(),4*time.Second);defer cancel();_,_=api(lc,c,u,"PUT","/ISAPI/Security/sessionLogout",session,nil,l)}()
 	}
-	defer func() {
-		lc, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-		defer cancel()
-		_, _ = api(lc, c, u, "PUT", "/ISAPI/Security/sessionLogout", session, nil, l)
-	}()
+	query:=func(path string,body []byte)([]byte,error){
+		if nativeTransport(o.Options){return nativeISAPI(ctx,c,u,o.Options,"POST",path,body,l)}
+		return api(ctx,c,u,"POST",path,session,body,l)
+	}
 	if kind == "oldest" || kind == "latest" {
 		hint, key := "", archiveBoundaryKey(strings.ToLower(u.String()), o.User, o.Channel, kind)
 		if a.settings != nil {
@@ -219,7 +221,7 @@ func (a *app) archiveQuery(ctx context.Context, o ArchiveOptions, kind string) (
 			return nil, errors.New("invalid month")
 		}
 		body := fmt.Sprintf("<trackDailyParam><year>%d</year><monthOfYear>%d</monthOfYear></trackDailyParam>", o.Year, o.Month)
-		b, e := api(ctx, c, u, "POST", fmt.Sprintf("/ISAPI/ContentMgmt/record/tracks/%d/dailyDistribution", track(o.Options)), session, []byte(body), l)
+		b, e := query(fmt.Sprintf("/ISAPI/ContentMgmt/record/tracks/%d/dailyDistribution",track(o.Options)),[]byte(body))
 		if e != nil {
 			return nil, e
 		}
@@ -244,7 +246,7 @@ func (a *app) archiveQuery(ctx context.Context, o ArchiveOptions, kind string) (
 	all := []RecordSpan{}
 	for pos := 0; pos < 20000; {
 		body := fmt.Sprintf("<CMSearchDescription><searchID>%s</searchID><trackList><trackID>%d</trackID></trackList><timeSpanList><timeSpan><startTime>%s</startTime><endTime>%s</endTime></timeSpan></timeSpanList><maxResults>40</maxResults><searchResultPostion>%d</searchResultPostion><metadataList><metadataDescriptor>//recordType.meta.std-cgi.com</metadataDescriptor></metadataList></CMSearchDescription>", id, track(o.Options), day.Format(time.RFC3339), day.Add(24*time.Hour-time.Second).Format(time.RFC3339), pos)
-		b, e := api(ctx, c, u, "POST", "/ISAPI/ContentMgmt/search", session, []byte(body), l)
+		b,e:=query("/ISAPI/ContentMgmt/search",[]byte(body))
 		if e != nil {
 			return nil, e
 		}

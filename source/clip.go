@@ -73,6 +73,7 @@ func (a *app) serveClip(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) archiveClip(parent context.Context, o Options) (out clipResult, err error) {
 	o.Archive = true
+	if nativeTransport(o){return a.nativeClip(parent,o)}
 	u, e := baseURL(o.Address)
 	if e != nil {
 		return out, e

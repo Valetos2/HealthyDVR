@@ -48,6 +48,10 @@ func (a *app) serveProbe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if o.Vendor != "" && o.Vendor != "hikvision" { reply(map[string]string{"error":"Unknown recorder protocol"}); return }
+	if nativeTransport(o){
+		v,e:=nativeProbe(ctx,c,u,o,l);if e!=nil{l.add("WARN","hik.native.probe.error",e.Error());reply(map[string]string{"error":e.Error()});return}
+		reply(v);return
+	}
 	session, e := authenticate(ctx, c, u, o, l)
 	o.Password = ""
 	if e != nil {

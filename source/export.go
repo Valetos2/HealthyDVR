@@ -68,7 +68,9 @@ func (a *app) serveExport(w http.ResponseWriter, r *http.Request) {
 	done := a.jobStart()
 	updateMu.Unlock()
 	defer done()
-	p, warning, e := a.exportOne(r.Context(), q)
+	var p,warning string
+	var e error
+	if nativeTransport(q.Options){p,warning,e=a.nativeExport(r.Context(),q)}else{p,warning,e=a.exportOne(r.Context(),q)}
 	if e != nil {
 		json.NewEncoder(w).Encode(map[string]string{"error": e.Error()})
 		return
@@ -77,6 +79,7 @@ func (a *app) serveExport(w http.ResponseWriter, r *http.Request) {
 }
 func (a *app) exportSegment(parent context.Context, q exportRequest) (file, warning string, err error) {
 	o := q.Options
+	if nativeTransport(o){return "","",errors.New("SDK: используйте отдельный экспорт H.264")}
 	if o.Vendor=="dahua"{return "","",fmt.Errorf("Dahua export is not implemented")}
 	o.Archive = true
 	o.Sub = false

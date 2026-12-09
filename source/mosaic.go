@@ -134,6 +134,7 @@ func (a *app) serveMosaic(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"file": f, "warning": warning})
 }
 func (a *app) exportMosaic(ctx context.Context, q mosaicRequest) (file, warning string, err error) {
+	if nativeTransport(q.Options){return "","",fmt.Errorf("SDK mosaic export is not implemented")}
 	if q.Vendor=="dahua"{return "","",fmt.Errorf("Dahua mosaic export is not implemented")}
 	from, e := time.Parse(time.RFC3339, q.From)
 	if e != nil {

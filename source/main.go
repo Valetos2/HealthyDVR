@@ -31,7 +31,7 @@ import (
 //go:embed ui.html
 var page string
 
-const version = "0.1.6"
+const version = "0.2.0"
 const maxChannels = 32
 const rawLimit = 256 * 1024 * 1024
 
@@ -66,6 +66,9 @@ type LoginReq struct {
 type Options struct {
 	Address, User, Password, Codec string
 	Vendor string
+	Transport string
+	EncryptionKey string
+	SDKPort, PreviewWidth, PreviewHeight int
 	Decoder string
 	CPUThreads, PreviewFPS int
 	Archive                        bool
@@ -165,6 +168,7 @@ type app struct {
 	slotID              int
 	archiveAudio        *psAudio
 	archiveBytes        atomic.Uint64
+	previewSize atomic.Uint64
 	life                *lifecycle
 }
 
@@ -718,6 +722,7 @@ func (a *app) run(ctx context.Context, o Options, u *url.URL, l *logger) {
 			a.update(func(s *Stats) { s.Error = e.Error(); s.State = "Ошибка" })
 		}
 	}
+	if nativeTransport(o){if e:=a.runNativeLive(ctx,o,u,l);e!=nil{fail(e)};return}
 	if o.Vendor == "dahua" {
 		if err := a.runDahuaResilient(ctx, o, u, l); err != nil { fail(err) }
 		return
@@ -1064,6 +1069,8 @@ func splitFFmpeg(b []byte, eof bool) (int, []byte, error) {
 }
 func (a *app) begin(o Options) error {
 	if o.Vendor != "" && o.Vendor != "hikvision" && o.Vendor != "dahua" { return errors.New("unknown recorder protocol") }
+	if o.Transport!=""&&o.Transport!="legacy"&&!nativeTransport(o){return errors.New("unknown media transport")}
+	if nativeTransport(o)&&(!validNativeKey(o.EncryptionKey)||nativePort(o)<1||nativePort(o)>65535||o.Channel>maxChannels||o.Archive){return errors.New("SDK: проверьте параметры; архив через /clip")}
 	if o.Vendor == "dahua" && o.Archive { return errors.New("Dahua archive playback is not yet implemented") }
 	u, e := baseURL(o.Address)
 	if e != nil {
@@ -1109,6 +1116,7 @@ func (a *app) begin(o Options) error {
 	a.frame = nil
 	a.audio = nil
 	a.audioEnd = 0
+	a.previewSize.Store(nativeBounds(o.PreviewWidth,o.PreviewHeight))
 	a.s = Stats{Running: true, State: "Подготовка", Codec: o.Codec, Folder: folder, FFmpeg: a.ffmpeg != ""}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancel = cancel
@@ -1148,7 +1156,7 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch r.URL.Path {
-		case "/start", "/stop", "/status", "/frame", "/audio", "/openlogs":
+		case "/start", "/stop", "/status", "/frame", "/audio", "/openlogs", "/preview-size":
 			a.slotsMu.Lock()
 			if a.slots == nil {
 				a.slots = map[int]*app{}
@@ -1180,6 +1188,14 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]bool{"ok": true})
 	case "/ffmpeg":
 		a.serveFFmpeg(w, r)
+	case "/hik-sdk":
+		a.serveNativeSDK(w,r)
+	case "/preview-size":
+		if r.Method!=http.MethodPost{http.Error(w,"Method",405);return}
+		var sz nativeSize
+		if json.NewDecoder(http.MaxBytesReader(w,r.Body,1024)).Decode(&sz)!=nil||sz.Width<1||sz.Width>8192||sz.Height<1||sz.Height>8192{http.Error(w,"Invalid preview size",400);return}
+		a.previewSize.Store(nativeBounds(sz.Width,sz.Height))
+		reply(map[string]bool{"ok":true})
 	case "/export":
 		a.serveExport(w, r)
 	case "/mosaic":
@@ -1338,6 +1354,8 @@ func openFolder(s string) {
 func main() {
 	exe, _ := os.Executable()
 	root := filepath.Dir(exe)
+	if len(os.Args)>1&&os.Args[1]=="--hik-native-worker"{os.Exit(nativeWorker(root))}
+	if len(os.Args)>1&&os.Args[1]=="--hik-native-check"{os.Exit(nativeCheck(root))}
 	if len(os.Args) > 1 && os.Args[1] == "--selftest" {
 		selftest()
 		return

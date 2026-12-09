@@ -50,3 +50,7 @@ Explicit backend GPUFallback flag and UI handling added; saves CPU on first obse
 ## Contributor credits for future stable releases
 
 Owner request: retain Valentin Kozin's original author and free-distribution notice in the periodic authorNotice (every 10 minutes for 15 seconds). When external contributions are accepted into a stable release, add a second line «При поддержке: ...» with the contributors' preferred public names/handles. Preserve original commit authorship and maintain CONTRIBUTORS.md with actual contributions. Do not list proposed/unmerged code as accepted contributions. Dimm is the first prospective contributor; confirm display name and accepted contribution before adding the in-app credit. Keep the notice overlay compact, without increasing the permanent header height; adapt to narrow windows and longer contributor lists. Apply when promoting the relevant changes to main, not as a standalone stable release now.
+
+## 9. Native SDK integration 0.2.0 first stage
+
+See docs/NATIVE_SDK_INTEGRATION.md. Integrated live native SDK transport, separate installer, dynamic native preview size, native archive index/clips/export, and Dimm credit. Main untouched. Remaining: continuous archive port, shared worker isolation across legacy/Dahua, multi-window walls with independent assignments/recovery, automatic codec research, RTSP and Dahua archive audio. Do not silently drop prior tasks.

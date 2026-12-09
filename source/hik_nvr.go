@@ -115,15 +115,20 @@ func hikDigestChallenge(h http.Header)string{
 	return ""
 }
 func hikDigestAuthorization(user,password,uri,challenge,cnonce string)(string,error){
+	return hikDigestMethod(user,password,"GET",uri,challenge,cnonce)
+}
+func hikDigestMethod(user,password,method,uri,challenge,cnonce string)(string,error){
 	p:=hikDigestParams(challenge);realm,nonce,alg:=p["realm"],p["nonce"],p["algorithm"]
 	if realm==""||nonce==""||strings.ContainsAny(user+uri+realm+nonce+p["opaque"]+cnonce,"\"\\\r\n"){return "",errors.New("unsupported Digest challenge")}
 	var digest func(string)string
 	switch strings.ToUpper(alg){
-	case "","MD5":alg="MD5";digest=func(s string)string{b:=md5.Sum([]byte(s));return hex.EncodeToString(b[:])}
-	case "SHA-256":alg="SHA-256";digest=func(s string)string{b:=sha256.Sum256([]byte(s));return hex.EncodeToString(b[:])}
+	case "","MD5","MD5-SESS":if alg==""{alg="MD5"};digest=func(s string)string{b:=md5.Sum([]byte(s));return hex.EncodeToString(b[:])}
+	case "SHA-256","SHA-256-SESS":digest=func(s string)string{b:=sha256.Sum256([]byte(s));return hex.EncodeToString(b[:])}
 	default:return "",errors.New("unsupported Digest algorithm")
 	}
-	h1,h2:=digest(user+":"+realm+":"+password),digest("GET:"+uri)
+	alg=strings.ToUpper(alg)
+	h1,h2:=digest(user+":"+realm+":"+password),digest(method+":"+uri)
+	if strings.HasSuffix(alg,"-SESS"){if cnonce==""{return "",errors.New("missing Digest cnonce")};h1=digest(h1+":"+nonce+":"+cnonce)}
 	response,suffix:="",""
 	if p["qop"]==""{response=digest(h1+":"+nonce+":"+h2)}else{
 		auth:=false;for _,q:=range strings.Split(p["qop"],","){if strings.TrimSpace(q)=="auth"{auth=true}}
@@ -131,6 +136,7 @@ func hikDigestAuthorization(user,password,uri,challenge,cnonce string)(string,er
 		response=digest(h1+":"+nonce+":00000001:"+cnonce+":auth:"+h2)
 		suffix=", qop=auth, nc=00000001, cnonce=\""+cnonce+"\""
 	}
+	if p["qop"]==""&&strings.HasSuffix(alg,"-SESS"){suffix+=", cnonce=\""+cnonce+"\""}
 	if p["opaque"]!=""{suffix+=", opaque=\""+p["opaque"]+"\""}
 	return fmt.Sprintf("Digest username=\"%s\", realm=\"%s\", nonce=\"%s\", uri=\"%s\", response=\"%s\", algorithm=%s%s",user,realm,nonce,uri,response,alg,suffix),nil
 }
