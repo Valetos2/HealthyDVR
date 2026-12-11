@@ -64,6 +64,6 @@ jobs:
           (cd artifact && shasum -a 256 "$name" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v6
         with:
-          name: HealthyDVR-0.2.4-TEST-macOS-ARM64
+          name: HealthyDVR-0.2.5-TEST-macOS-ARM64
           path: artifact/
           if-no-files-found: error

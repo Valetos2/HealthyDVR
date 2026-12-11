@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "HealthyDVR",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "license": "LicenseRef-HealthyDVR-Free-Distribution-1.0",
   "repository": "https://github.com/Valetos2/HealthyDVR",
   "branches": {
@@ -73,7 +73,8 @@
       "proc_windows.go"
     ],
     "preferences": [
-      "settings.go"
+      "settings.go",
+      "view_preferences.go"
     ],
     "assets": [
       "gap.png",
@@ -155,7 +156,8 @@
     "nvr_probe": "/nvr-probe",
     "hik_sdk": "/hik-sdk",
     "preview_size": "/preview-size",
-    "export_progress": "/export-progress"
+    "export_progress": "/export-progress",
+    "history": "/history"
   },
   "limits": {
     "ui_channels": 32,
