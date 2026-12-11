@@ -31,6 +31,7 @@ type updateState struct {
 	Total     int64   `json:"total"`
 	Installed string  `json:"installed"`
 	Latest    string  `json:"latest"`
+	Source string `json:"source,omitempty"`
 	Speed     float64 `json:"speed"`
 	ETA       float64 `json:"eta"`
 }
@@ -55,7 +56,7 @@ func ffFinish(e error){
 }
 func ffLogResult(l *logger,e error){
  if l==nil{return};updateMu.Lock();s:=updateStatus;updateMu.Unlock()
- l.add("INFO","ffmpeg.operation.end",map[string]any{"stage":s.Stage,"error":s.Error,"bytes":s.Bytes,"total":s.Total,"source":"www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"})
+ l.add("INFO","ffmpeg.operation.end",map[string]any{"stage":s.Stage,"error":s.Error,"bytes":s.Bytes,"total":s.Total,"source":s.Source})
  l.close()
 }
 
@@ -128,7 +129,7 @@ func (a *app) serveFFmpeg(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method", 405)
 		return
 	}
-	var q struct{ Action string }
+	var q struct{ Action,Source string }
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&q) != nil {
 		updateMu.Unlock()
 		http.Error(w, "Bad request", 400)
@@ -140,6 +141,7 @@ func (a *app) serveFFmpeg(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]string{"error": "FFmpeg: операция уже выполняется"})
 		return
 	}
+	if q.Source!=""&&q.Source!="auto"&&q.Source!="gyan"&&q.Source!="github"{updateMu.Unlock();http.Error(w,"Bad source",400);return}
 	if q.Action != "check" && q.Action != "install" && q.Action != "rollback" {
 		updateMu.Unlock()
 		http.Error(w, "Bad action", 400)
@@ -159,11 +161,11 @@ func (a *app) serveFFmpeg(w http.ResponseWriter, r *http.Request) {
 	 defer done();defer cancel()
 	 l,_:=a.newLogger("ffmpeg-update")
 	 if l!=nil{l.add("INFO","ffmpeg.operation.start",q.Action)}
-	 e:=a.updateFF(ctx,q.Action);ffFinish(e);ffLogResult(l,e)
+	 e:=a.updateFF(ctx,q.Action,q.Source);ffFinish(e);ffLogResult(l,e)
 	}()
 	reply(map[string]bool{"ok": true})
 }
-func (a *app) updateFF(ctx context.Context, action string) error {
+func (a *app) updateFF(ctx context.Context, action string, sources ...string) error {
 	target := filepath.Join(a.root, "ffmpeg.exe")
 	backup := strings.TrimSuffix(target, ".exe") + ".previous.exe"
 	if action == "rollback" {
@@ -173,44 +175,36 @@ func (a *app) updateFF(ctx context.Context, action string) error {
 		}
 		return replaceFF(target, backup, true)
 	}
-	ffStage("Получение информации о версии")
-	v, e := ffText(ctx, ffURL+".ver")
-	if e != nil {
-		return e
+	source:="auto";if len(sources)>0&&sources[0]!=""{source=sources[0]}
+	order:=[]string{"gyan","github"};if source!="auto"{order=[]string{source}}
+	var failures []string
+	for _,provider:=range order{
+		if ctx.Err()!=nil{return ctx.Err()}
+		updateMu.Lock();updateStatus.Source=provider;updateStatus.Latest="";updateMu.Unlock()
+		var release ffRelease
+		var e error
+		meta,cancel:=context.WithTimeout(ctx,25*time.Second)
+		if provider=="github"{release,e=ffGitHubRelease(meta)}else{release,e=ffGyanRelease(meta,action=="check")}
+		cancel()
+		if e!=nil{failures=append(failures,provider+": "+e.Error());continue}
+		updateMu.Lock();updateStatus.Latest=release.Version;updateMu.Unlock()
+		if action=="check"{return nil}
+		dir,e:=os.MkdirTemp(a.root,"ffmpeg-update-");if e!=nil{return e}
+		zpath:=filepath.Join(dir,"download.zip")
+		e=ffDownload(ctx,zpath,release.URL)
+		if e!=nil{os.RemoveAll(dir);failures=append(failures,provider+": "+e.Error());continue}
+		// Once downloaded, integrity or validation errors are terminal, not
+		// silently bypassed by selecting a different package.
+		e=a.installFFZip(ctx,zpath,dir,release.Hash)
+		os.RemoveAll(dir);return e
 	}
-	updateMu.Lock()
-	updateStatus.Latest = v
-	updateMu.Unlock()
-	if action == "check" {
-		return nil
-	}
-	ffStage("Получение SHA-256")
-	hash, e := ffText(ctx, ffURL+".sha256")
-	if e != nil {
-		return e
-	}
-	fields := strings.Fields(hash)
-	if len(fields) == 0 {
-		return fmt.Errorf("empty checksum")
-	}
-	expected, e := hex.DecodeString(fields[0])
-	if e != nil || len(expected) != 32 {
-		return fmt.Errorf("invalid SHA-256")
-	}
-	dir, e := os.MkdirTemp(a.root, "ffmpeg-update-")
-	if e != nil {
-		return e
-	}
-	defer os.RemoveAll(dir)
-	zpath:=filepath.Join(dir,"download.zip")
-	ffStage("Загрузка ZIP")
-	if e=ffDownload(ctx,zpath);e!=nil{return e}
-	return a.installFFZip(ctx,zpath,dir,expected)
+	if ctx.Err()!=nil{return ctx.Err()}
+	return fmt.Errorf("%s",strings.Join(failures,"; "))
 }
-func ffDownload(ctx context.Context,dst string)error{
+func ffDownload(ctx context.Context,dst,address string)error{
  for attempt:=0;attempt<2;attempt++{
   ffStage("Загрузка ZIP")
-  r,e:=ffGet(ctx,ffURL);if e!=nil{return e}
+  r,e:=ffGet(ctx,address);if e!=nil{return e}
   if r.ContentLength>512<<20{r.Body.Close();return fmt.Errorf("archive too large")}
   f,e:=os.Create(dst);if e!=nil{r.Body.Close();return e}
   updateMu.Lock();updateStatus.Total=r.ContentLength;updateMu.Unlock()
@@ -227,7 +221,7 @@ func ffDownload(ctx context.Context,dst string)error{
   r.Body.Close();if e=f.Close();e!=nil{return e}
   if ctx.Err()!=nil{return ctx.Err()}
   if readErr==nil&&(r.ContentLength<0||total==r.ContentLength){return nil}
-  if attempt==1{return fmt.Errorf("%s: загрузка прервана (%d bytes)",ffSafeURL(ffURL),total)}
+  if attempt==1{return fmt.Errorf("%s: загрузка прервана (%d bytes)",ffSafeURL(address),total)}
   if e=ffWait(ctx,time.Second);e!=nil{return e}
  }
  return fmt.Errorf("download incomplete")

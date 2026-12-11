@@ -1,6 +1,6 @@
 # HealthyDVR — developer / AI handoff
 
-Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.2.2 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
+Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.2.3 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
 
 ## Architecture
 
@@ -45,3 +45,5 @@ Dahua is explicitly opt-in: dahua.go implements RPC2 Default login and read-only
 0.2.1: macOS ARM64 TEST, shared Go/HTML source, separate workflow macos-test.yml. Finder launch via open, data root os.UserConfigDir()/HealthyDVR (Library/Application Support), Homebrew FFmpeg absolute fallback, Windows SDK/D3D11VA and Windows FFmpeg installer unavailable on Mac. CPU only; VideoToolbox future. Do not write to .app. Build ad-hoc signed, no Developer ID/notarization. See docs/MACOS.md. Do not claim real-device or browser verification from CI.
 
 0.2.2: see docs/NEXT_TEST_PLAN.md §10 and implementation status. Main archive panel spans full width; compact fixed mini player shares timeline and playback, union of selected spans, no secondary walls. Export job stage is measured by PTS/FFmpeg out_time_us or indeterminate; batch file count is not elapsed-time percent. /export-progress authenticated by existing bridge key. FFmpeg retries bounded, local ZIP requires user-supplied trusted SHA256, macOS stays Homebrew. Keep previous protocol tasks. Tray heading uses version. Do not claim real-device or rendered UI testing from CI.
+
+0.2.3: FFmpeg missing label is keyboard-accessible link expanding parent details; Windows downloader selects Auto/Gyan/GitHub, stable GyanD/codexffmpeg exact asset name/path/digest from GitHub API. Never trust arbitrary asset URL or missing hash; no fallback after integrity/decoder validation failure. macOS installer stays disabled. No guaranteed Russia reachability. CI and real download tests pending.
