@@ -1,6 +1,6 @@
 # HealthyDVR — developer / AI handoff
 
-Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.2.7 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
+Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.3.0 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
 
 ## Architecture
 
@@ -55,3 +55,5 @@ Dahua is explicitly opt-in: dahua.go implements RPC2 Default login and read-only
 0.2.6 regression fix: restore refreshSpeakers deleted during applyAspect rewrite. Run node scripts/ui-connection-test.cjs on both CI platforms, not just syntax check. It executes actual mute/layout/clearConnection and speaker-state code in an isolated VM with stubbed DOM/network. It is not a full browser or recorder test. JS errors are logged when enabled, enum type and numeric line/column only, never raw messages/stacks. Preserve all 0.2.5 changes.
 
 0.2.7: /ffmpeg GET explicitly exposes local_present independent of installed/version string, local_check_error for failed local -version. Startup uses that endpoint only, not cached /status FFmpeg field. During an update preserve known presence/version, never infer absence from blank version or cancel acknowledgment. Refresh after successful connect; actual missing is required for automatic camera stop. UI regression covers status transitions. Cause of a particular startup version failure not proven without local logs.
+
+0.3.0: main UI controller owns createLiveBroker (serialized acquire/release/drain, max 32 existing Go slots, refcount by compatible recorder channel/main-sub/codec; decoder/CPU/FPS preferences apply on new unique sources). One source JPEG cache shared among views; separate local status polling. Native preview dimensions aggregate source subscribers, invert portrait demand before quantization. Wall own channel catalog/mode/stream, archive date/position/speed and bounded clip cache, one archive owner with cancellation and last-frame retention, shared audio focus. Profile validation backward compatible. Wall archive first stage date navigation manual, no full calendar, export/manual pin cache only in main; wall archive Dahua audio unavailable. Main archive behavior retained except ownership; backend process isolation not yet extended. Run scripts/ui-wall-test.cjs. Hardware/browser behavior not yet verified.

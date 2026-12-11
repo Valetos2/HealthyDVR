@@ -12,7 +12,7 @@ assert.ok(muteStart>=0&&muteEnd>muteStart,'mute bounds');
 const code=[line('refreshSpeakers'),line('layout'),line('clearConnection'),html.slice(muteStart,muteEnd)].join('\n');
 const elements=new Map(),node=()=>({hidden:false,style:{setProperty(){}},classList:{toggle(){}},append(){}});
 const stub={
- selected:new Map(),audioID:null,mode:'live',wallWindows:new Map(),authenticated:true,sessionV2:false,
+ selected:new Map(),audioID:null,wallAudio:null,archiveOwner:null,liveBroker:{drain:async()=>{}},mode:'live',wallWindows:new Map(),authenticated:true,sessionV2:false,
  records:new Map(),indexCache:new Map(),calCache:new Map(),exportMarks:new Map(),calendarDays:new Set(),
  calendarLoaded:true,day:'2026-01-01',position:100,windowStart:50,firstArchive:false,channelsKnown:true,
  $:id=>{if(!elements.has(id))elements.set(id,node());return elements.get(id)},
