@@ -43,6 +43,8 @@ jobs:
         run: node scripts/ui-wall-test.cjs
       - name: Wall archive and timeline regression
         run: node scripts/ui-wall-archive-test.cjs
+      - name: Speed scale regression
+        run: node scripts/ui-speed-test.cjs
       - name: Test and build
         shell: pwsh
         run: ./build.ps1
@@ -60,6 +62,6 @@ jobs:
           Get-ChildItem dist/*.zip | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLower() + '  ' + $_.Name } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v6
         with:
-          name: HealthyDVR-0.3.1-TEST-Win64
+          name: HealthyDVR-${{ github.sha }}-TEST-Win64
           path: dist/
           if-no-files-found: error

@@ -1,7 +1,7 @@
 name: Build experimental macOS ARM64
 on:
   push:
-    branches: [test]
+    branches: [main, test]
   workflow_dispatch:
 permissions:
   contents: read
@@ -48,6 +48,8 @@ jobs:
         run: node scripts/ui-wall-test.cjs
       - name: Wall archive and timeline regression
         run: node scripts/ui-wall-archive-test.cjs
+      - name: Speed scale regression
+        run: node scripts/ui-speed-test.cjs
       - name: Go tests on macOS ARM64
         working-directory: source
         run: go test ./...
@@ -64,7 +66,9 @@ jobs:
           ditto dist/HealthyDVR.app package/HealthyDVR.app
           cp LICENSE LICENSE-MIT README.md package/
           cp docs/MACOS.md package/README-macOS.md
-          name="HealthyDVR_v$version"_TEST_macOS_ARM64.zip
+          suffix="_TEST"
+          if [ "$GITHUB_REF_NAME" = main ]; then suffix=""; fi
+          name="HealthyDVR_v${version}${suffix}_macOS_ARM64.zip"
           ditto -c -k --sequesterRsrc package "artifact/$name"
           ditto -x -k "artifact/$name" verify
           codesign --verify --strict --verbose=2 verify/HealthyDVR.app
@@ -72,6 +76,6 @@ jobs:
           (cd artifact && shasum -a 256 "$name" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v6
         with:
-          name: HealthyDVR-0.3.1-TEST-macOS-ARM64
+          name: HealthyDVR-${{ github.ref_name }}-${{ github.sha }}-macOS-ARM64
           path: artifact/
           if-no-files-found: error

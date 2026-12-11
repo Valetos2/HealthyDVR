@@ -52,3 +52,7 @@ Official references:
 ## macOS ARM64 (0.2.1 TEST)
 
 Separate .github/workflows/macos-test.yml uses macos-26 ARM64 runner, same explicit SHA-256 Git checkout; verifies architecture, installs Homebrew FFmpeg if absent, runs Go tests, builds .app via build-macos.sh, verifies ad-hoc signature, checks loopback startup and authenticated local UI/API with synthetic temporary HOME, packages with ditto and SHA256SUMS. No FFmpeg or SDK bundled, no Developer ID or notarization. Windows CI remains independent. See docs/MACOS.md.
+
+## 0.3.2 promotion (2026-12-11)
+
+Owner approved main release after testing 0.3.1. Both 0.3.1 CI workflows passed (Windows 48773823661, macOS 48773823605). Main advances from 0.0.9 to 0.3.2, preserving test history, all new UI regressions included in release.yml. macos-test.yml additionally runs on main and uploads a main artifact (experimental platform; no automatic macOS Release asset). Windows publication remains versioned and immutable. Mini-player speed scale shares the full player's rate list. Future test development must start from the main release, not revert the UI or version.

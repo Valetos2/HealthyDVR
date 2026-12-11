@@ -40,6 +40,16 @@ jobs:
           $scripts | ForEach-Object { $_.Groups[1].Value } | Set-Content "$env:RUNNER_TEMP/ui.js"
           node --check "$env:RUNNER_TEMP/ui.js"
           if ($LASTEXITCODE -ne 0) { throw 'JavaScript check failed' }
+      - name: UI connection regression
+        run: node scripts/ui-connection-test.cjs
+      - name: FFmpeg status regression
+        run: node scripts/ui-ffmpeg-test.cjs
+      - name: Shared live and archive ownership regression
+        run: node scripts/ui-wall-test.cjs
+      - name: Wall archive and timeline regression
+        run: node scripts/ui-wall-archive-test.cjs
+      - name: Speed scale regression
+        run: node scripts/ui-speed-test.cjs
       - name: Test and build
         shell: pwsh
         run: ./build.ps1

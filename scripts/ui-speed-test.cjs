@@ -1,0 +1,14 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync('source/ui.html','utf8');
+const rates=html.match(/const speeds=(\[[^\]]+\])/)[1];
+const draw=html.slice(html.indexOf('function drawSpeedScales(){'),html.indexOf('drawSpeedScales();'));
+assert.ok(draw.startsWith('function drawSpeedScales'));
+const scales=new Map(),ctx=vm.createContext({$:id=>({replaceChildren:(...v)=>scales.set(id,v)}),document:{createElement:()=>({style:{}})}});
+vm.runInContext('const speeds='+rates+';'+draw+'drawSpeedScales()',ctx);
+assert.equal(scales.get('miniSpeedScale').length,10);
+assert.deepEqual(scales.get('miniSpeedScale'),scales.get('speedScale'));
+assert.equal(scales.get('miniSpeedScale')[3].textContent,'0');
+assert.equal(scales.get('miniSpeedScale')[6].textContent,'1×');
+assert.equal(scales.get('miniSpeedScale')[9].style.left,'100%');
+assert.match(html,/id="miniSpeedScale"/);
+console.log('Full and mini player speed scales match');
