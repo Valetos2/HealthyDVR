@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "HealthyDVR",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "license": "LicenseRef-HealthyDVR-Free-Distribution-1.0",
   "repository": "https://github.com/Valetos2/HealthyDVR",
   "branches": {
@@ -154,7 +154,8 @@
     "ui_event": "/ui-event",
     "nvr_probe": "/nvr-probe",
     "hik_sdk": "/hik-sdk",
-    "preview_size": "/preview-size"
+    "preview_size": "/preview-size",
+    "export_progress": "/export-progress"
   },
   "limits": {
     "ui_channels": 32,

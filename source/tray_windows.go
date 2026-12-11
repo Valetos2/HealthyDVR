@@ -80,7 +80,7 @@ func startTray(a *app) {
 				go a.openUI()
 			case 0x205, 0x7b:
 				menu := win("CreatePopupMenu")
-				win("AppendMenuW",menu,0x0001,0,utf("HealthyDVR "+version+" TEST"))
+				win("AppendMenuW",menu,0x0001,0,utf("HealthyDVR "+version))
 				win("AppendMenuW",menu,0x0800,0,0)
 				win("AppendMenuW", menu, 0, 1, utf("Открыть программу"))
 				win("AppendMenuW", menu, 0, 2, utf("Завершить программу"))
@@ -114,7 +114,7 @@ func startTray(a *app) {
 	trayWindow.Store(hwnd)
 	defer trayWindow.Store(0)
 	n = notifyIcon{Size: uint32(unsafe.Sizeof(notifyIcon{})), Wnd: hwnd, ID: 1, Flags: 7, Callback: trayMsg, Icon: icon}
-	copy(n.Tip[:], syscall.StringToUTF16("HealthyDVR "+version+" TEST"))
+	copy(n.Tip[:], syscall.StringToUTF16("HealthyDVR "+version))
 	notify.Call(0, uintptr(unsafe.Pointer(&n)))
 	var m msg
 	for {

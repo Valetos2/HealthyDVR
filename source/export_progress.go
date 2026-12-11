@@ -19,6 +19,7 @@ func exportBegin(ctx context.Context,id string)(context.Context,func(error),erro
  if id==""{return ctx,func(error){},nil}
  if !exportID.MatchString(id){return ctx,nil,errors.New("invalid export job id")}
  exportJobs.Lock();defer exportJobs.Unlock();exportCleanup()
+ if len(exportJobs.m)>=64{var oldest string;var t time.Time;for k,j:=range exportJobs.m{if !j.finished.IsZero()&&(oldest==""||j.finished.Before(t)){oldest=k;t=j.finished}};if oldest!=""{delete(exportJobs.m,oldest)}}
  if len(exportJobs.m)>=64||exportJobs.m[id]!=nil{return ctx,nil,errors.New("export job unavailable")}
  c,cancel:=context.WithCancel(ctx);j:=&exportJob{state:exportState{Stage:"Подготовка"},started:time.Now(),cancel:cancel};exportJobs.m[id]=j
  return context.WithValue(c,exportContextKey{},j),func(e error){
