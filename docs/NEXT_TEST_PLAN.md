@@ -143,3 +143,7 @@ Owner requested build and shared aspect inheritance as well as rotation. Impleme
 ## 0.2.6 — connection regression
 
 0.2.5 removed refreshSpeakers while replacing adjacent applyAspect block; clearConnection calls mute before probe, causing ReferenceError. Compared declared function names against 0.2.4: only refreshSpeakers missing. Restored unchanged. Added Node execution regression for empty and populated connection cleanup, mute/layout and speaker state. Add optional UI error event (type and source position only, no raw error text/stack) to existing opt-in diagnostic JSONL. Full browser/recorder testing still needed. No independent wall broker changes.
+
+## 0.2.7 — startup FFmpeg presence
+
+Owner observed false 'not found' after replacing program over existing FFmpeg, cleared on connect. Code conflated file discovery with `-version` result and startup used two status sources. Explicit local_present and local_check_error, one startup endpoint, neutral checking/unknown states, preserve known status across updater/cancel replies and recheck after successful connection. No claim that a timeout was definitely the user's cause. Tests cover missing/file-present but unexecutable/operation running and UI transitions. Real Windows startup test pending.

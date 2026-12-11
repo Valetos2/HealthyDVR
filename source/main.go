@@ -31,7 +31,7 @@ import (
 //go:embed ui.html
 var page string
 
-const version = "0.2.6"
+const version = "0.2.7"
 const maxChannels = 32
 const rawLimit = 256 * 1024 * 1024
 

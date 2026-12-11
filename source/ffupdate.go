@@ -33,6 +33,8 @@ type updateState struct {
 	Bytes     int64   `json:"bytes"`
 	Total     int64   `json:"total"`
 	Installed string  `json:"installed"`
+	LocalPresent *bool `json:"local_present,omitempty"`
+	LocalCheckError bool `json:"local_check_error,omitempty"`
 	Latest    string  `json:"latest"`
 	Source string `json:"source,omitempty"`
 	Speed     float64 `json:"speed"`
@@ -76,6 +78,19 @@ func ffVersion(ctx context.Context, p string) string {
 	}
 	return strings.SplitN(string(b), "\n", 2)[0]
 }
+// Presence and version execution are separate facts. A slow or broken
+// executable is not a missing file. Never infer absence from an empty version.
+func ffDescribeLocal(ctx context.Context,s updateState,p string)updateState{
+ present:=p!=""
+ s.LocalPresent=&present
+ s.Installed=""
+ s.LocalCheckError=false
+ if present&&!s.Running{
+  s.Installed=ffVersion(ctx,p)
+  s.LocalCheckError=s.Installed==""
+ }
+ return s
+}
 func ffGet(ctx context.Context, address string) (*http.Response,error){
  // Record the original public request only, not signed redirect URLs.
  updateMu.Lock();updateStatus.RequestURL=address;updateMu.Unlock()
@@ -115,19 +130,16 @@ func (a *app) serveFFmpeg(w http.ResponseWriter, r *http.Request) {
 		// Never download a Windows FFmpeg build on macOS.
 		if r.Method!=http.MethodGet{reply(map[string]string{"error":"macOS: установите или обновите FFmpeg через Homebrew (brew install ffmpeg / brew upgrade ffmpeg)"});return}
 		ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
-		reply(updateState{Installed:ffVersion(ctx,findFFmpeg(a.root)),Stage:"macOS: FFmpeg устанавливается отдельно через Homebrew"});return
+		reply(ffDescribeLocal(ctx,updateState{Stage:"macOS: FFmpeg устанавливается отдельно через Homebrew"},findFFmpeg(a.root)));return
 	}
 	if r.Method==http.MethodPost&&r.URL.Query().Get("action")=="import"{a.serveFFImport(w,r);return}
 	updateMu.Lock()
 	if r.Method == "GET" {
 		s := updateStatus
 		updateMu.Unlock()
-		if !s.Running {
-			ctx, c := context.WithTimeout(r.Context(), 5*time.Second)
-			s.Installed = ffVersion(ctx, findFFmpeg(a.root))
-			c()
-		}
-		reply(s)
+		ctx,c:=context.WithTimeout(r.Context(),5*time.Second)
+		defer c()
+		reply(ffDescribeLocal(ctx,s,findFFmpeg(a.root)))
 		return
 	}
 	if r.Method != "POST" {

@@ -42,6 +42,8 @@ jobs:
           node --check ui-check.js
       - name: UI connection regression
         run: node scripts/ui-connection-test.cjs
+      - name: FFmpeg status regression
+        run: node scripts/ui-ffmpeg-test.cjs
       - name: Go tests on macOS ARM64
         working-directory: source
         run: go test ./...
@@ -66,6 +68,6 @@ jobs:
           (cd artifact && shasum -a 256 "$name" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v6
         with:
-          name: HealthyDVR-0.2.6-TEST-macOS-ARM64
+          name: HealthyDVR-0.2.7-TEST-macOS-ARM64
           path: artifact/
           if-no-files-found: error

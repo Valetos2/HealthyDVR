@@ -37,6 +37,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'JavaScript check failed' }
       - name: UI connection regression
         run: node scripts/ui-connection-test.cjs
+      - name: FFmpeg status regression
+        run: node scripts/ui-ffmpeg-test.cjs
       - name: Test and build
         shell: pwsh
         run: ./build.ps1
@@ -54,6 +56,6 @@ jobs:
           Get-ChildItem dist/*.zip | ForEach-Object { (Get-FileHash $_.FullName).Hash.ToLower() + '  ' + $_.Name } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@v6
         with:
-          name: HealthyDVR-0.2.6-TEST-Win64
+          name: HealthyDVR-0.2.7-TEST-Win64
           path: dist/
           if-no-files-found: error
