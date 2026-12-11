@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"context"
+	"errors"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -25,6 +26,8 @@ const ffURL = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
 
 type updateState struct {
 	Running   bool    `json:"running"`
+	Canceling bool `json:"canceling,omitempty"`
+	RequestURL string `json:"request_url,omitempty"`
 	Stage     string  `json:"stage"`
 	Error     string  `json:"error,omitempty"`
 	Bytes     int64   `json:"bytes"`
@@ -40,7 +43,7 @@ var updateMu sync.Mutex
 var updateStatus updateState
 var updateCancel context.CancelFunc
 func ffStage(name string){
- updateMu.Lock();updateStatus.Stage=name;updateStatus.Bytes=0;updateStatus.Total=0;updateStatus.Speed=0;updateStatus.ETA=0;updateMu.Unlock()
+ updateMu.Lock();updateStatus.Stage=name;updateStatus.RequestURL="";updateStatus.Bytes=0;updateStatus.Total=0;updateStatus.Speed=0;updateStatus.ETA=0;updateMu.Unlock()
 }
 func ffSafeURL(s string)string{u,e:=url.Parse(s);if e!=nil{return "FFmpeg source"};return u.Hostname()+u.EscapedPath()}
 func ffRetryDelay(value string,attempt int)time.Duration{
@@ -51,8 +54,9 @@ func ffRetryDelay(value string,attempt int)time.Duration{
 func ffRetryable(code int)bool{return code==429||code==502||code==503||code==504}
 func ffWait(ctx context.Context,d time.Duration)error{select{case <-ctx.Done():return ctx.Err();case <-time.After(d):return nil}}
 func ffFinish(e error){
- updateMu.Lock();defer updateMu.Unlock();updateStatus.Running=false;updateCancel=nil
- if e!=nil{updateStatus.Error=updateStatus.Stage+": "+e.Error();if e==context.Canceled{updateStatus.Stage="Отменено"}else{updateStatus.Stage="Ошибка"}}else{updateStatus.Stage="Готово"}
+ updateMu.Lock();defer updateMu.Unlock()
+ updateStatus.Running=false;updateStatus.Canceling=false;updateCancel=nil
+ if errors.Is(e,context.Canceled){updateStatus.Error="";updateStatus.Stage="Отменено"} else if e!=nil{updateStatus.Error=updateStatus.Stage+": "+e.Error();updateStatus.Stage="Ошибка"} else{updateStatus.Error="";updateStatus.Stage="Готово"}
 }
 func ffLogResult(l *logger,e error){
  if l==nil{return};updateMu.Lock();s:=updateStatus;updateMu.Unlock()
@@ -73,7 +77,9 @@ func ffVersion(ctx context.Context, p string) string {
 	return strings.SplitN(string(b), "\n", 2)[0]
 }
 func ffGet(ctx context.Context, address string) (*http.Response,error){
- c:=http.Client{Timeout:20*time.Minute,CheckRedirect:func(r *http.Request,via []*http.Request)error{
+ // Record the original public request only, not signed redirect URLs.
+ updateMu.Lock();updateStatus.RequestURL=address;updateMu.Unlock()
+ c:=http.Client{Timeout:20*time.Minute,Transport:&http.Transport{Proxy:http.ProxyFromEnvironment,TLSHandshakeTimeout:8*time.Second,ResponseHeaderTimeout:10*time.Second,DisableKeepAlives:true},CheckRedirect:func(r *http.Request,via []*http.Request)error{
   if r.URL.Scheme!="https"||len(via)>8{return fmt.Errorf("invalid redirect")};return nil
  }}
  for attempt:=0;attempt<3;attempt++{
@@ -135,7 +141,10 @@ func (a *app) serveFFmpeg(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad request", 400)
 		return
 	}
-	if q.Action=="cancel"{if updateCancel!=nil{updateCancel()};updateMu.Unlock();reply(map[string]bool{"ok":true});return}
+	if q.Action=="cancel"{
+		if updateStatus.Running&&updateCancel!=nil{updateStatus.Canceling=true;updateCancel()}
+		s:=updateStatus;updateMu.Unlock();reply(s);return
+	}
 	if updateStatus.Running {
 		updateMu.Unlock()
 		reply(map[string]string{"error": "FFmpeg: операция уже выполняется"})
@@ -161,7 +170,9 @@ func (a *app) serveFFmpeg(w http.ResponseWriter, r *http.Request) {
 	 defer done();defer cancel()
 	 l,_:=a.newLogger("ffmpeg-update")
 	 if l!=nil{l.add("INFO","ffmpeg.operation.start",q.Action)}
-	 e:=a.updateFF(ctx,q.Action,q.Source);ffFinish(e);ffLogResult(l,e)
+	 e:=a.updateFF(ctx,q.Action,q.Source)
+	 if e!=nil&&ctx.Err()!=nil{e=ctx.Err()}
+	 ffFinish(e);ffLogResult(l,e)
 	}()
 	reply(map[string]bool{"ok": true})
 }
@@ -173,6 +184,7 @@ func (a *app) updateFF(ctx context.Context, action string, sources ...string) er
 		if ffVersion(ctx, backup) == "" {
 			return fmt.Errorf("Нет рабочей предыдущей версии")
 		}
+		if ctx.Err()!=nil{return ctx.Err()}
 		return replaceFF(target, backup, true)
 	}
 	source:="auto";if len(sources)>0&&sources[0]!=""{source=sources[0]}
@@ -186,6 +198,7 @@ func (a *app) updateFF(ctx context.Context, action string, sources ...string) er
 		meta,cancel:=context.WithTimeout(ctx,25*time.Second)
 		if provider=="github"{release,e=ffGitHubRelease(meta)}else{release,e=ffGyanRelease(meta,action=="check")}
 		cancel()
+		if ctx.Err()!=nil{return ctx.Err()}
 		if e!=nil{failures=append(failures,provider+": "+e.Error());continue}
 		updateMu.Lock();updateStatus.Latest=release.Version;updateMu.Unlock()
 		if action=="check"{return nil}
@@ -226,10 +239,12 @@ func ffDownload(ctx context.Context,dst,address string)error{
  }
  return fmt.Errorf("download incomplete")
 }
+type ffContextReader struct{ctx context.Context;r io.Reader}
+func(r ffContextReader)Read(b []byte)(int,error){if e:=r.ctx.Err();e!=nil{return 0,e};return r.r.Read(b)}
 func(a *app)installFFZip(ctx context.Context,zpath,dir string,expected []byte)error{
  ffStage("Проверка SHA-256 ZIP")
  f,e:=os.Open(zpath);if e!=nil{return e}
- h:=sha256.New();n,e:=io.Copy(h,io.LimitReader(f,(512<<20)+1));f.Close()
+ h:=sha256.New();n,e:=io.Copy(h,io.LimitReader(ffContextReader{ctx,f},(512<<20)+1));f.Close()
  if e!=nil{return e};if n>512<<20||!strings.EqualFold(hex.EncodeToString(h.Sum(nil)),hex.EncodeToString(expected)){return fmt.Errorf("SHA-256 mismatch")}
  if ctx.Err()!=nil{return ctx.Err()}
  ffStage("Распаковка")
@@ -257,7 +272,7 @@ func(a *app)installFFZip(ctx context.Context,zpath,dir string,expected []byte)er
 			in.Close()
 			return e
 		}
-		n,e:=io.Copy(out,io.LimitReader(in,(512<<20)+1))
+		n,e:=io.Copy(out,io.LimitReader(ffContextReader{ctx,in},(512<<20)+1))
 		ce := out.Close()
 		in.Close()
 		if e != nil {
@@ -327,9 +342,10 @@ func(a *app)serveFFImport(w http.ResponseWriter,r *http.Request){
  e=func()error{
   dir,e:=os.MkdirTemp(a.root,"ffmpeg-import-");if e!=nil{return e};defer os.RemoveAll(dir)
   p:=filepath.Join(dir,"download.zip");out,e:=os.Create(p);if e!=nil{return e}
-  _,e=io.Copy(out,http.MaxBytesReader(w,r.Body,512<<20));ce:=out.Close();if e!=nil{return e};if ce!=nil{return ce}
+  _,e=io.Copy(out,ffContextReader{ctx,http.MaxBytesReader(w,r.Body,512<<20)});ce:=out.Close();if e!=nil{return e};if ce!=nil{return ce}
   if ctx.Err()!=nil{return ctx.Err()}
   return a.installFFZip(ctx,p,dir,expected)
  }()
+ if e!=nil&&ctx.Err()!=nil{e=ctx.Err()}
  ffFinish(e);ffLogResult(l,e);reply(e)
 }

@@ -89,3 +89,7 @@ Owner requested implementation. Full-width archive, sticky two-row shared mini t
 ## 0.2.3 FFmpeg access / fallback
 
 Missing FFmpeg status opens all parent details, scrolls and focuses installation (Mac check). Windows Auto tries Gyan.dev then GyanD/codexffmpeg GitHub on failed metadata/download; explicit selector permits direct GitHub. Metadata bounded 25 seconds/source, digest required, exact release tag and essentials ZIP path validated. No bypass of SHA256, no retry after integrity/decoder check failure. GitHub API observed tag 9.1 with digest and 119467219 byte ZIP; actual reachability from Russian ISP unverified. No BtbN automatic fallback yet; official FFmpeg link recommends it as independent alternative. Windows/macOS CI pending.
+
+## 0.2.4 — FFmpeg cancellation and copyable diagnostics
+
+Owner observed 0.2.2 stuck indeterminate version check, cancel visually ineffective, status text reset each poll. Confirmed root UI bug in 0.2.3: shared api() throws on updateState.error before refreshFF applies running=false; timer continues. Specific status/cancel calls now accept error as state; terminal status restores controls and stops polling. Cancel flag immediate, context errors normalized and source fallback stops on cancellation; local archive upload abort, context-aware checksum/extraction. Separate clickable original public URL and stable text nodes preserving selection, HTTP response header and polling timeouts. CI pending, real Russian network test pending.

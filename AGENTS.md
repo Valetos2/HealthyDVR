@@ -1,6 +1,6 @@
 # HealthyDVR — developer / AI handoff
 
-Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.2.3 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
+Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.2.4 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
 
 ## Architecture
 
@@ -47,3 +47,5 @@ Dahua is explicitly opt-in: dahua.go implements RPC2 Default login and read-only
 0.2.2: see docs/NEXT_TEST_PLAN.md §10 and implementation status. Main archive panel spans full width; compact fixed mini player shares timeline and playback, union of selected spans, no secondary walls. Export job stage is measured by PTS/FFmpeg out_time_us or indeterminate; batch file count is not elapsed-time percent. /export-progress authenticated by existing bridge key. FFmpeg retries bounded, local ZIP requires user-supplied trusted SHA256, macOS stays Homebrew. Keep previous protocol tasks. Tray heading uses version. Do not claim real-device or rendered UI testing from CI.
 
 0.2.3: FFmpeg missing label is keyboard-accessible link expanding parent details; Windows downloader selects Auto/Gyan/GitHub, stable GyanD/codexffmpeg exact asset name/path/digest from GitHub API. Never trust arbitrary asset URL or missing hash; no fallback after integrity/decoder validation failure. macOS installer stays disabled. No guaranteed Russia reachability. CI and real download tests pending.
+
+0.2.4 FFmpeg UI fix: GET /ffmpeg returns updateState including error, not an API failure envelope. Use allowStatusError for this specific endpoint and cancel state. Never throw before applying terminal running=false. Stable text nodes and separate original public request URL (never signed redirects), preserve text selection. Canceling flag and context cancellation across retries, hashing and extraction, terminal cleanup before re-enable. Local import aborts upload. No claim real-network validation until tested.
