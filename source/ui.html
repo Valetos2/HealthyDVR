@@ -24,7 +24,7 @@ header{position:relative}.brand{display:flex;align-items:center;gap:8px}.brandIc
 #addressWrap{position:relative;min-width:0}#addressHistory{position:absolute;top:100%;left:0;right:0;z-index:40;background:#242d38;border:1px solid #536173;border-radius:5px;max-height:300px;overflow:auto;box-shadow:0 6px 16px #0009}
 .historyRow{display:flex;align-items:center;gap:4px;padding:3px}.historyRow.active,.historyRow:hover{background:#344963}.historyChoice{flex:1;min-width:0;text-align:left;background:none;border:0;overflow-wrap:anywhere;padding:5px}.historyChoice small{display:block}.historyRemove{color:#ff7777;border:0;background:none;font-size:19px;padding:3px 9px;flex:none}
 </style></head><body><main><header><div class="brand"><div><h1>HealthyDVR <small>0.2.7 TEST</small></h1><small>Многоканальный диагностический клиент</small></div><svg class="brandIcon" viewBox="0 0 16 16" aria-hidden="true" shape-rendering="crispEdges"><rect width="16" height="16" fill="#20262e"/><rect x="3" y="1" width="10" height="14" fill="#006400"/><rect x="4" y="2" width="8" height="3" fill="#20262e"/><rect x="4" y="6" width="8" height="4" fill="#20262e"/><rect x="4" y="10" width="8" height="3" fill="#909396"/><rect x="4" y="13" width="8" height="1" fill="#20262e"/></svg></div><div class="row" id="headerActions"><button id="disconnectTop" disabled>Отключиться</button><button id="quit">Завершить программу</button></div></header>
-<section><details id="connectionSettings" open><summary id="connectionSummary">Подключение и настройки <span id="connectionBadge" class="muted" role="status">Отключено</span></summary><div class="fields" style="margin-top:8px"><div id="addressWrap"><label>Адрес регистратора<input id="address" placeholder="http://192.0.2.10:80" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="addressHistory"></label><div id="addressHistory" hidden role="listbox"></div></div><div><label>Пользователь<input id="user" autocomplete="off"></label></div><div><label>Пароль (не сохраняется)<input id="password" type="password" autocomplete="off"></label></div></div><div class="row" style="margin-top:9px"><label>Протокол <select id="vendor"><option value="hikvision">Hikvision Legacy (HTTP SDK)</option><option value="hiknative">Hikvision Native SDK (TEST)</option><option value="dahua">Dahua (TEST)</option></select></label><label id="sdkPortLabel" hidden>Порт SDK <input id="sdkPort" type="number" min="1" max="65535" value="8000" style="width:82px"></label><label id="sdkKeyLabel" hidden>Ключ Hik-Connect <input id="sdkKey" type="password" maxlength="12" autocomplete="off" placeholder="если нужен"></label><span class="spacer"></span><button id="fpsLimit" aria-pressed="true">10 fps limit</button><label title="Для новых живых сеансов; архив пока CPU"><span>Декодер </span><select id="decoderMode"><option value="cpu">CPU</option><option value="d3d11va">D3D11VA (TEST)</option></select></label><label title="Потоки декодера на камеру, применяется при следующем запуске канала">CPU <select id="cpuThreads"><option value="1">1</option><option value="2">2</option><option value="0">Авто</option></select></label><label title="Частота JPEG на выходе FFmpeg (только живое видео, применяется при следующем запуске канала)">JPEG <select id="previewFPS"><option value="5">5 FPS</option><option value="10">10 FPS</option><option value="0">Исходная</option></select></label><button id="logging">Логирование</button><label><input id="trace" type="checkbox"><span id="traceLabel">RTP подробно</span></label><label><input id="raw" type="checkbox"> Сырые данные</label><label title="Образцы могут содержать видео и звук; включается только с логированием"><input id="research" type="checkbox"> Исследование протокола</label><button id="connect">Подключиться</button><button id="nvrDiag" title="Только чтение: проверка ISAPI и HTTP Digest, без видеопотока">Диагностика NVR</button><button id="openlogs">Папка логов</button><span id="connectStatus" class="muted" role="status"></span></div><div id="dahuaPanel" hidden><h2>Dahua — экспериментальный режим</h2><p class="muted">Живое видео через WebSocket/DHAV, кодек автоматически. Звук G.711 A-law (8 кГц, моно) экспериментальный. Архив: общий календарь и таймлайн (TEST), а также отдельная проверка короткого клипа по HTTP CGI. Звук архива, экспорт и поиск границ Dahua пока не реализованы. Проверка индекса использует время часов регистратора.</p><div class="row"><label>Дата <input id="dahuaDay" type="text" inputmode="numeric" placeholder="гггг-мм-дд" maxlength="10" size="10"></label><label>Канал <input id="dahuaChannel" type="number" min="1" max="32" value="1" style="width:65px"></label><button id="dahuaIndex">Проверить индекс архива</button></div><div class="row" style="margin-top:8px"><label>Начало <input id="dahuaFrom" type="text" value="12:00:00" maxlength="8" size="8"></label><label>Длительность <select id="dahuaDuration"><option value="5">5 с</option><option value="10">10 с</option></select></label><button id="dahuaPlay">Просмотр записи (TEST)</button><button id="dahuaStop" disabled>Стоп</button><span id="dahuaClipStatus" role="status"></span></div><img id="dahuaClipImage" hidden style="display:block;max-width:640px;width:100%;margin-top:8px" alt="Архив Dahua"><pre id="dahuaResult" style="white-space:pre-wrap;max-height:300px;overflow:auto"></pre></div><details id="ffSettings"><summary>FFmpeg — установка и обновление</summary><div class="row" style="margin-top:8px"><span id="ffInstalled" class="muted"></span><label id="ffSourceLabel">Источник <select id="ffSource"><option value="auto">Авто (Gyan / GitHub)</option><option value="gyan">Gyan.dev</option><option value="github">GitHub — Gyan</option></select></label><button id="ffCheck">Проверить версию</button><button id="ffInstall">Скачать / обновить</button><button id="ffRollback">Откатить</button><button id="ffCancel" hidden>Отменить операцию</button><label><input id="ffAuto" type="checkbox"> Проверять обновления при запуске</label></div><progress id="ffProgress" hidden></progress><span id="ffUpdateStatus" role="status"></span><div id="ffRequestRow" hidden style="margin-top:5px;overflow-wrap:anywhere"><span class="muted">Запрос: </span><a id="ffRequestURL" target="_blank" rel="noopener noreferrer" style="color:#9bcaff;user-select:text"></a></div><div id="ffError" class="error" style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text" hidden></div><div id="ffManual" style="margin-top:8px"><a href="https://www.gyan.dev/ffmpeg/builds/" target="_blank" rel="noopener noreferrer" style="color:#9bcaff">FFmpeg для Windows — сборки Gyan</a><p><a href="https://github.com/GyanD/codexffmpeg/releases" target="_blank" rel="noopener noreferrer" style="color:#9bcaff">Зеркало Gyan на GitHub</a></p><p class="muted">Если загрузка не работает, скачайте ZIP и соответствующую SHA-256 с доверенного источника. Можно также вручную положить проверенный ffmpeg.exe рядом с HealthyDVR.exe или добавить его в PATH.</p><div class="row"><input id="ffZip" type="file" accept=".zip,application/zip" aria-label="ZIP FFmpeg"><input id="ffHash" placeholder="SHA-256 ZIP (64 hex)" size="35" maxlength="64" autocomplete="off"><button id="ffImport">Установить из ZIP</button></div></div></details><details id="sdkSettings"><summary>Hikvision SDK — установка и проверка</summary><p class="muted">Официальный Windows x64 SDK 6.1.11.40. Скачайте оригинальный EN-HCNetSDKV6.1.11.40_build20260922_win64.zip и выберите его ниже. Проверяются SHA-256 ZIP и 35 DLL. DLL не входят в наш дистрибутив.</p><div class="row"><a href="https://pro-av.hikvision.com/en/support/tools/hitools/clc33f9cd4117c753a/" target="_blank" rel="noopener noreferrer" style="color:#9bcaff">Скачать на сайте Hikvision</a><input id="sdkZip" type="file" accept=".zip,application/zip"><button id="sdkInstall">Установить из ZIP</button><button id="sdkCheck">Проверить SDK</button><span id="sdkStatus" class="muted" role="status"></span></div></details></details><div class="row" style="margin-top:9px"><button id="liveMode" class="chosen">Живое видео</button><button id="archiveMode">Архив</button><b>Камеры:</b><div id="channelStrip"><div id="channels" class="row"></div></div><span id="ff" class="muted">Проверка FFmpeg…</span><label title="Одинаковые ячейки вместо подгонки под пропорции кадра"><input type="checkbox" id="fixedTiles"> Ровная сетка</label><button id="wallNew" title="Открыть отдельное окно с выбранными камерами">Новая видеостена</button><select id="wallPick" hidden aria-label="Окно видеостены"></select><button id="wallRecover" hidden title="Закрыть и пересоздать выбранное окно у основного окна, сохранив камеры">Вернуть окно</button><button id="wallClose" hidden>Закрыть окно</button><button id="wallDelete" hidden>Удалить профиль</button></div><div id="msg" class="error" role="status"></div>
+<section><details id="connectionSettings" open><summary id="connectionSummary">Подключение и настройки <span id="connectionBadge" class="muted" role="status">Отключено</span></summary><div class="fields" style="margin-top:8px"><div id="addressWrap"><label>Адрес регистратора<input id="address" placeholder="http://192.0.2.10:80" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="addressHistory"></label><div id="addressHistory" hidden role="listbox"></div></div><div><label>Пользователь<input id="user" autocomplete="off"></label></div><div><label>Пароль (не сохраняется)<input id="password" type="password" autocomplete="off"></label></div></div><div class="row" style="margin-top:9px"><label>Протокол <select id="vendor"><option value="hikvision">Hikvision Legacy (HTTP SDK)</option><option value="hiknative">Hikvision Native SDK (TEST)</option><option value="dahua">Dahua (TEST)</option></select></label><label id="sdkPortLabel" hidden>Порт SDK <input id="sdkPort" type="number" min="1" max="65535" value="8000" style="width:82px"></label><label id="sdkKeyLabel" hidden>Ключ Hik-Connect <input id="sdkKey" type="password" maxlength="12" autocomplete="off" placeholder="если нужен"></label><span class="spacer"></span><button id="fpsLimit" aria-pressed="true">10 fps limit</button><label title="Для новых живых сеансов; архив пока CPU"><span>Декодер </span><select id="decoderMode"><option value="cpu">CPU</option><option value="d3d11va">D3D11VA (TEST)</option></select></label><label title="Потоки декодера на камеру, применяется при следующем запуске канала">CPU <select id="cpuThreads"><option value="1">1</option><option value="2">2</option><option value="0">Авто</option></select></label><label title="Частота JPEG на выходе FFmpeg (только живое видео, применяется при следующем запуске канала)">JPEG <select id="previewFPS"><option value="5">5 FPS</option><option value="10">10 FPS</option><option value="0">Исходная</option></select></label><button id="logging">Логирование</button><label><input id="trace" type="checkbox"><span id="traceLabel">RTP подробно</span></label><label><input id="raw" type="checkbox"> Сырые данные</label><label title="Образцы могут содержать видео и звук; включается только с логированием"><input id="research" type="checkbox"> Исследование протокола</label><button id="connect">Подключиться</button><button id="nvrDiag" title="Только чтение: проверка ISAPI и HTTP Digest, без видеопотока">Диагностика NVR</button><button id="openlogs">Папка логов</button><span id="connectStatus" class="muted" role="status"></span></div><div id="dahuaPanel" hidden><h2>Dahua — экспериментальный режим</h2><p class="muted">Живое видео через WebSocket/DHAV, кодек автоматически. Звук G.711 A-law (8 кГц, моно) экспериментальный. Архив: общий календарь и таймлайн (TEST), а также отдельная проверка короткого клипа по HTTP CGI. Звук архива, экспорт и поиск границ Dahua пока не реализованы. Проверка индекса использует время часов регистратора.</p><div class="row"><label>Дата <input id="dahuaDay" type="text" inputmode="numeric" placeholder="гггг-мм-дд" maxlength="10" size="10"></label><label>Канал <input id="dahuaChannel" type="number" min="1" max="32" value="1" style="width:65px"></label><button id="dahuaIndex">Проверить индекс архива</button></div><div class="row" style="margin-top:8px"><label>Начало <input id="dahuaFrom" type="text" value="12:00:00" maxlength="8" size="8"></label><label>Длительность <select id="dahuaDuration"><option value="5">5 с</option><option value="10">10 с</option></select></label><button id="dahuaPlay">Просмотр записи (TEST)</button><button id="dahuaStop" disabled>Стоп</button><span id="dahuaClipStatus" role="status"></span></div><img id="dahuaClipImage" hidden style="display:block;max-width:640px;width:100%;margin-top:8px" alt="Архив Dahua"><pre id="dahuaResult" style="white-space:pre-wrap;max-height:300px;overflow:auto"></pre></div><details id="ffSettings"><summary>FFmpeg — установка и обновление</summary><div class="row" style="margin-top:8px"><span id="ffInstalled" class="muted"></span><label id="ffSourceLabel">Источник <select id="ffSource"><option value="auto">Авто (Gyan / GitHub)</option><option value="gyan">Gyan.dev</option><option value="github">GitHub — Gyan</option></select></label><button id="ffCheck">Проверить версию</button><button id="ffInstall">Скачать / обновить</button><button id="ffRollback">Откатить</button><button id="ffCancel" hidden>Отменить операцию</button><label><input id="ffAuto" type="checkbox"> Проверять обновления при запуске</label></div><progress id="ffProgress" hidden></progress><span id="ffUpdateStatus" role="status"></span><div id="ffRequestRow" hidden style="margin-top:5px;overflow-wrap:anywhere"><span class="muted">Запрос: </span><a id="ffRequestURL" target="_blank" rel="noopener noreferrer" style="color:#9bcaff;user-select:text"></a></div><div id="ffError" class="error" style="white-space:pre-wrap;overflow-wrap:anywhere;user-select:text" hidden></div><div id="ffManual" style="margin-top:8px"><a href="https://www.gyan.dev/ffmpeg/builds/" target="_blank" rel="noopener noreferrer" style="color:#9bcaff">FFmpeg для Windows — сборки Gyan</a><p><a href="https://github.com/GyanD/codexffmpeg/releases" target="_blank" rel="noopener noreferrer" style="color:#9bcaff">Зеркало Gyan на GitHub</a></p><p class="muted">Если загрузка не работает, скачайте ZIP и соответствующую SHA-256 с доверенного источника. Можно также вручную положить проверенный ffmpeg.exe рядом с HealthyDVR.exe или добавить его в PATH.</p><div class="row"><input id="ffZip" type="file" accept=".zip,application/zip" aria-label="ZIP FFmpeg"><input id="ffHash" placeholder="SHA-256 ZIP (64 hex)" size="35" maxlength="64" autocomplete="off"><button id="ffImport">Установить из ZIP</button></div></div></details><details id="sdkSettings"><summary>Hikvision SDK — установка и проверка</summary><p class="muted">Официальный Windows x64 SDK 6.1.11.40. Скачайте оригинальный EN-HCNetSDKV6.1.11.40_build20260922_win64.zip и выберите его ниже. Проверяются SHA-256 ZIP и 35 DLL. DLL не входят в наш дистрибутив.</p><div class="row"><a href="https://pro-av.hikvision.com/en/support/tools/hitools/clc33f9cd4117c753a/" target="_blank" rel="noopener noreferrer" style="color:#9bcaff">Скачать на сайте Hikvision</a><input id="sdkZip" type="file" accept=".zip,application/zip"><button id="sdkInstall">Установить из ZIP</button><button id="sdkCheck">Проверить SDK</button><span id="sdkStatus" class="muted" role="status"></span></div></details></details><div class="row" style="margin-top:9px"><button id="liveMode" class="chosen">Живое видео</button><button id="archiveMode">Архив</button><b>Камеры:</b><div id="channelStrip"><div id="channels" class="row"></div></div><span id="ff" class="muted">Проверка FFmpeg…</span><label title="Одинаковые ячейки вместо подгонки под пропорции кадра"><input type="checkbox" id="fixedTiles"> Ровная сетка</label><button id="wallNew" title="Открыть независимое окно с любыми каналами регистратора">Новая видеостена</button><select id="wallPick" hidden aria-label="Окно видеостены"></select><button id="wallRecover" hidden title="Закрыть и пересоздать выбранное окно у основного окна, сохранив камеры">Вернуть окно</button><button id="wallClose" hidden>Закрыть окно</button><button id="wallDelete" hidden>Удалить профиль</button></div><div id="msg" class="error" role="status"></div>
 </section>
 <div class="mainarea"><div class="viewarea"><section id="videoPanel"><div id="grid" class="grid"></div><div id="empty" class="empty">Выберите одну или несколько камер</div></section>
 </div>
@@ -128,7 +128,7 @@ function createLiveBroker(start,stop,limit=32){
  function serial(fn){let p=tail.catch(()=>{}).then(fn);tail=p;return p}
  async function releaseNow(owner){
   let r=members.get(owner);if(!r)return;
-  members.delete(owner);r.owners.delete(owner);
+  members.delete(owner);r.owners.delete(owner);if(!r.owners.size)clearTimeout(r.previewTimer);
   if(!r.owners.size){try{await stop(r.slot);sources.delete(r.key)}catch(e){r.failed=true;throw e}}
  }
  return {sources,members,
@@ -147,7 +147,7 @@ function createLiveBroker(start,stop,limit=32){
    r.owners.add(owner);members.set(owner,r);return r
   })},
   release(owner){return serial(()=>releaseNow(owner))},
-  drain(){return serial(async()=>{let errors=[];for(let r of [...sources.values()]){try{await stop(r.slot);for(let o of r.owners)members.delete(o);sources.delete(r.key)}catch(e){r.failed=true;errors.push(e)}}if(errors.length)throw errors[0]})},
+  drain(){return serial(async()=>{let errors=[];for(let r of [...sources.values()]){clearTimeout(r.previewTimer);try{await stop(r.slot);for(let o of r.owners)members.delete(o);sources.delete(r.key)}catch(e){r.failed=true;errors.push(e)}}if(errors.length)throw errors[0]})},
   idle(){return tail.catch(()=>{})}
  }
 }
@@ -356,11 +356,18 @@ async function refreshFF(){if(ffPolling)return;ffPolling=true;let c=new AbortCon
  catch(e){ffPollFailures++;if(ffPresent===null)ffTextStable('ff','FFmpeg: статус неизвестен');ffTextStable('ffUpdateStatus','Не удалось получить состояние FFmpeg: '+e.message);if(ffPollFailures>=3){$('ffProgress').hidden=true;$('ffCancel').disabled=false;if(ffTimer){clearInterval(ffTimer);ffTimer=0}}}
  finally{clearTimeout(timer);ffPolling=false}
 }
-function previewTarget(x){let r=x.screen.getBoundingClientRect(),d=Math.min(2,window.devicePixelRatio||1),turn=quarterTurn(rotationMode(x.ch)),w=(turn?r.height:r.width)*d,h=(turn?r.width:r.height)*d;for(let wall of (wallWindows||new Map()).values()){try{let c=wall.cells.get(x.ch);if(c&&wall.win&&!wall.win.closed){let a=c.frameBox.getBoundingClientRect(),s=Math.min(2,wall.win.devicePixelRatio||1);let turn=quarterTurn(wallRotation(wall,x.ch));w=Math.max(w,(turn?a.height:a.width)*s);h=Math.max(h,(turn?a.width:a.height)*s)}}catch{}}return {Width:Math.min(1920,Math.max(128,Math.ceil(w/64)*64)),Height:Math.min(1080,Math.max(96,Math.ceil(h/64)*64))}}
-function queuePreview(x){if(!nativeMode()||mode!=='live'||!x.live)return;let sz=previewTarget(x),k=sz.Width+'x'+sz.Height;if(x.previewSent===k||x.previewPending===k)return;clearTimeout(x.previewTimer);let g=x.g;x.previewPending=k;x.previewTimer=setTimeout(()=>{x.previewPending='';if(g!==x.g||!x.live||!nativeMode())return;x.previewSent=k;api('/preview-size?slot='+x.slot,sz).catch(()=>{if(g===x.g)x.previewSent=''})},250)}
-
-/* Independent secondary views of the existing channel sessions. No extra
-   recorder connections and no second controller lease. */
+function consumerSize(x){
+ let screen=x.screen||x.frameBox,r=screen.getBoundingClientRect(),d=Math.min(2,screen.ownerDocument.defaultView.devicePixelRatio||1),angle=x.wall?wallRotation(x.wall,x.ch):rotationMode(x.ch);
+ return {w:(quarterTurn(angle)?r.height:r.width)*d,h:(quarterTurn(angle)?r.width:r.height)*d}
+}
+function previewTarget(x){let {w,h}=consumerSize(x),r=liveBroker.members.get(x);if(r)for(let o of r.owners){try{let z=consumerSize(o);w=Math.max(w,z.w);h=Math.max(h,z.h)}catch{}}
+ return {Width:Math.min(1920,Math.max(128,Math.ceil(w/64)*64)),Height:Math.min(1080,Math.max(96,Math.ceil(h/64)*64))}}
+function queuePreview(x){let r=liveBroker.members.get(x);if(!nativeMode()||!r||!x.live)return;
+ let sz=previewTarget(x),k=sz.Width+'x'+sz.Height;if(r.previewSent===k||r.previewPending===k)return;
+ clearTimeout(r.previewTimer);r.previewPending=k;r.previewTimer=setTimeout(()=>{r.previewPending='';if(liveBroker.sources.get(r.key)!==r||r.failed||!r.owners.size)return;
+ r.previewSent=k;api('/preview-size?slot='+r.slot,sz).catch(()=>{r.previewSent=''})},250)
+}
+/* Independent views share the controller's live source broker. */
 var wallWindows=new Map(),wallSerial=0;
 function wallRotation(wall,ch){return wall.rotations?.[ch]??rotationMode(ch)}
 function wallAspect(wall,ch){return wall.aspects?.[ch]??aspectMode(ch)}
@@ -372,7 +379,7 @@ function wallFit(wall,c,x){
  c.frameBox.style.width=Math.max(0,fw)+'px';c.frameBox.style.height=Math.max(0,fh)+'px';orientImage(c.img,fw,fh,a,angle,v==='fill')
 }
 function wallDeviceKey(){return origin()+'|'+$('vendor').value+(nativeMode()?'|'+Number($('sdkPort').value||8000):'')}
-function saveWall(wall){if(!wall.device)return;let ps=prefs.wallProfiles[wall.device]||[];let p={id:wall.id,channels:[...wall.assigned],rotations:{...wall.rotations},aspects:{...wall.aspects}};prefs.wallProfiles[wall.device]=[...ps.filter(x=>x.id!==wall.id),p].sort((a,b)=>a.id-b.id).slice(0,8);savePrefs()}
+function saveWall(wall){if(!wall.device)return;let ps=prefs.wallProfiles[wall.device]||[];let p={id:wall.id,channels:[...wall.assigned],rotations:{...wall.rotations},aspects:{...wall.aspects},streams:{...wall.streams},mode:wall.mode,day:wall.day,position:Math.floor(wall.position||0),speed:wall.speed||1};prefs.wallProfiles[wall.device]=[...ps.filter(x=>x.id!==wall.id),p].sort((a,b)=>a.id-b.id).slice(0,8);savePrefs()}
 function wallProfile(id){return (prefs.wallProfiles[wallDeviceKey()]||[]).find(x=>x.id===id)}
 function wallButtons(){
 	let pick=$('wallPick'),keep=pick.value;
@@ -381,85 +388,118 @@ function wallButtons(){
 	if(ids.includes(Number(keep)))pick.value=keep;
 	pick.hidden=$('wallRecover').hidden=$('wallClose').hidden=$('wallDelete').hidden=ids.length===0;
 }
-function wallDropCell(wall,c){if(c.abort)c.abort.abort();try{if(c.url)wall.win.URL.revokeObjectURL(c.url);c.box.remove()}catch{}}
+function wallDropCell(wall,c){
+ c.g++;c.live=false;if(c.abort)c.abort.abort();if(wallAudio?.cell===c)mute();
+ liveBroker.release(c).catch(fail);try{if(c.url)URL.revokeObjectURL(c.url);c.box.remove()}catch{}
+}
 function closeWall(wall,forget=true){
-	try{if(wall.win&&!wall.win.closed){wall.win.clearInterval(wall.timer);for(let c of wall.cells.values())wallDropCell(wall,c);wall.win.close()}}catch{}
-	wall.win=null;wall.cells.clear();if(forget)wallWindows.delete(wall.id);wallButtons();
-	for(let x of selected.values())queuePreview(x)
+ wallStopArchive(wall,'Остановлено');
+ if(wallAudio?.wall===wall)mute();
+ clearInterval(wall.timer);
+ for(let c of wall.cells.values())wallDropCell(wall,c);
+ try{if(wall.win&&!wall.win.closed)wall.win.close()}catch{}
+ wall.win=null;wall.cells.clear();if(forget)wallWindows.delete(wall.id);wallButtons();
+ for(let x of selected.values())queuePreview(x)
 }
+function wallChannels(){return available.map(x=>x.id)}
 function wallControls(wall){
-	let w=wall.win,d=w.document,ids=[...selected.keys()],sig=ids.join(',');
-	if(wall.sig===sig)return;wall.sig=sig;wall.choices.replaceChildren();
-	for(let ch of ids){let label=d.createElement('label'),cb=d.createElement('input');cb.type='checkbox';cb.checked=wall.assigned.has(ch);cb.onchange=()=>{if(cb.checked)wall.assigned.add(ch);else wall.assigned.delete(ch);saveWall(wall);wallGrid(wall)};label.append(cb,d.createTextNode(' '+ch));wall.choices.append(label)}
-	wallGrid(wall)
+ let w=wall.win,d=w.document,ids=wallChannels(),sig=ids.join(',');
+ if(wall.sig===sig)return;wall.sig=sig;wall.choices.replaceChildren();
+ for(let ch of ids){let label=d.createElement('label'),cb=d.createElement('input');cb.type='checkbox';cb.checked=wall.assigned.has(ch);cb.onchange=()=>{if(cb.checked)wall.assigned.add(ch);else wall.assigned.delete(ch);wallSelectionChanged(wall)};label.append(cb,d.createTextNode(' '+ch));wall.choices.append(label)}
+ wallGrid(wall)
 }
+function wallSelectionChanged(wall){if(wall.mode==='archive'){wallStopArchive(wall,'Выберите Старт');wall.records.clear();wall.indexReady=false;wallDrawTrack(wall)}saveWall(wall);wallGrid(wall)}
 function wallGrid(wall){
-	let d=wall.win.document,ids=[...selected.keys()].filter(ch=>wall.assigned.has(ch));
-	for(let [ch,c] of wall.cells)if(!ids.includes(ch)){wallDropCell(wall,c);wall.cells.delete(ch)}
-	let cols=Math.max(1,Math.ceil(Math.sqrt(ids.length))),rows=Math.max(1,Math.ceil(ids.length/cols));
-	wall.grid.style.gridTemplateColumns='repeat('+cols+',minmax(0,1fr))';wall.grid.style.gridTemplateRows='repeat('+rows+',minmax(0,1fr))';
-	for(let ch of ids){
-		let c=wall.cells.get(ch);
-		if(!c){let box=d.createElement('div'),frameBox=d.createElement('div'),img=d.createElement('img'),label=d.createElement('span'),controls=d.createElement('div');box.className='wallCell';frameBox.className='wallFrame';controls.className='wallControls';label.textContent='Камера '+ch;let rotation=rotationSelect(d,true),aspect=ratioSelect(d,true);controls.append(aspect,rotation);frameBox.append(img,label,controls);box.append(frameBox);wall.grid.append(box);c={box,frameBox,img,label,rotation,aspect,frame:-1,g:-1,url:null};wall.cells.set(ch,c);rotation.onchange=()=>{if(rotation.value==='inherit')delete wall.rotations[ch];else wall.rotations[ch]=Number(rotation.value);saveWall(wall);wallFit(wall,c,selected.get(ch))};aspect.onchange=()=>{if(aspect.value==='inherit')delete wall.aspects[ch];else wall.aspects[ch]=aspect.value;saveWall(wall);wallFit(wall,c,selected.get(ch))}}
-	}
-	wall.empty.hidden=ids.length>0;
-	for(let x of selected.values())queuePreview(x)
+ let d=wall.win.document,ids=wallChannels().filter(ch=>wall.assigned.has(ch));
+ for(let [ch,c] of wall.cells)if(!ids.includes(ch)){wallDropCell(wall,c);wall.cells.delete(ch)}
+ let cols=Math.max(1,Math.ceil(Math.sqrt(ids.length))),rows=Math.max(1,Math.ceil(ids.length/cols));
+ wall.grid.style.gridTemplateColumns='repeat('+cols+',minmax(0,1fr))';wall.grid.style.gridTemplateRows='repeat('+rows+',minmax(0,1fr))';
+ for(let ch of ids){
+  let c=wall.cells.get(ch);
+  if(!c){
+   let box=d.createElement('div'),frameBox=d.createElement('div'),img=d.createElement('img'),label=d.createElement('span'),controls=d.createElement('div');
+   box.className='wallCell';frameBox.className='wallFrame';controls.className='wallControls';label.textContent='Камера '+ch;img.hidden=true;
+   let rotation=rotationSelect(d,true),aspect=ratioSelect(d,true),stream=d.createElement('select'),speaker=d.createElement('button');
+   stream.title='Тип потока';stream.append(new Option('Основной','main'),new Option('Доп.','sub'));stream.value=wall.streams[ch]||'main';speaker.textContent='🔇';speaker.title='Звук этой камеры';
+   controls.append(aspect,rotation,stream,speaker);frameBox.append(img,label,controls);box.append(frameBox);wall.grid.append(box);
+   c={wall,ch,box,frameBox,img,label,rotation,aspect,stream,speaker,frame:-1,g:0,url:null,live:false,slot:0,stats:null};wall.cells.set(ch,c);
+   rotation.onchange=()=>{if(rotation.value==='inherit')delete wall.rotations[ch];else wall.rotations[ch]=Number(rotation.value);saveWall(wall);wallFit(wall,c,c);queuePreview(c)};
+   aspect.onchange=()=>{if(aspect.value==='inherit')delete wall.aspects[ch];else wall.aspects[ch]=aspect.value;saveWall(wall);wallFit(wall,c,c);queuePreview(c)};
+   stream.onchange=()=>{wall.streams[ch]=stream.value;saveWall(wall);if(wall.mode==='live')wallStartLive(wall,c)};
+   speaker.onclick=()=>wallToggleAudio(wall,c).catch(fail);
+   img.onload=()=>{if(wall.cells.get(ch)===c)wallFit(wall,c,c)};
+   wallFit(wall,c,c);if(wall.mode==='live')wallStartLive(wall,c)
+  }
+  c.stream.disabled=wall.mode!=='live';c.speaker.disabled=wall.mode==='archive'&&$('vendor').value==='dahua';
+ }
+ wall.empty.hidden=ids.length>0;
+ refreshSpeakers()
+}
+function wallClearFrame(wall,c){if(c.url){URL.revokeObjectURL(c.url);c.url=null}c.img.removeAttribute('src');c.img.hidden=true;c.frame=-1;c.lastKey='';c.stats=null}
+function wallCellValid(wall,c,g){return !quit&&authenticated&&wall.win&&!wall.win.closed&&wall.cells.get(c.ch)===c&&c.g===g}
+async function wallStartLive(wall,c){
+ let g=++c.g;c.live=false;if(c.abort)c.abort.abort();wallClearFrame(wall,c);c.label.textContent='Камера '+c.ch+' · Подключение…';
+ if(wallAudio?.cell===c)resetAudio();
+ try{
+  let sub=c.stream.value==='sub',o=liveOptions(c.ch,sub,nativeMode()?'auto':getCodec(c.ch,sub),previewTarget(c));
+  let r=await liveBroker.acquire(c,liveSourceKey(o),o);
+  if(!wallCellValid(wall,c,g)||wall.mode!=='live')return;
+  c.slot=r.slot;c.live=true;queuePreview(c);
+  if(wallAudio?.cell===c)await syncLiveAudio()
+ }catch(e){if(wallCellValid(wall,c,g))c.label.textContent='Камера '+c.ch+' · '+e.message}
+}
+async function wallLiveFrame(wall,c){
+ let g=c.g,r=liveBroker.members.get(c);if(!r||!c.live)return;
+ let ctl=new AbortController();c.abort=ctl;let timer=setTimeout(()=>ctl.abort(),8000);
+ try{
+  let {stats:s}=await api('/status?slot='+r.slot+'&brief=1',undefined,ctl.signal);
+  if(!wallCellValid(wall,c,g)||wall.mode!=='live')return;
+  c.stats=s;wallFit(wall,c,c);queuePreview(c);
+  c.label.textContent='Камера '+c.ch+(s.Error?' · '+s.Error:!s.Running?' · '+(s.State||'Остановлено'):'');
+  if(!s.Running){c.img.hidden=true;c.frame=-1;return}
+  if(c.frame===s.Frames)return;
+  // Same server-side decoder and JPEG buffer; each view creates its own DOM URL.
+  let im=await fetch('/frame?slot='+r.slot,{headers:{'X-Bridge-Key':key},cache:'no-store',signal:ctl.signal});if(im.status!==200)return;
+  let b=await im.blob();if(!wallCellValid(wall,c,g)||wall.mode!=='live')return;
+  let url=URL.createObjectURL(b);if(c.url)URL.revokeObjectURL(c.url);c.url=url;c.img.src=url;c.img.hidden=false;c.frame=s.Frames
+ }catch(e){if(wallCellValid(wall,c,g))c.label.textContent='Камера '+c.ch+' · ожидание кадров'}finally{clearTimeout(timer);if(c.abort===ctl)c.abort=null}
 }
 async function wallPoll(wall){
-	let w=wall.win;if(!w||w.closed||quit){if(wallWindows.has(wall.id))closeWall(wall);return}
-	try{
-		wallControls(wall);wall.title.textContent='Стена '+wall.id+' · '+(mode==='live'?'Живое видео':'Архив (общая шкала)');
-		for(let ch of wall.cells.keys()){let x=selected.get(ch);if(x)queuePreview(x)}
-		if(wall.polling)return;wall.polling=true;
-		await Promise.allSettled([...wall.cells].map(async([ch,c])=>{
-			let x=selected.get(ch);if(!x)return;wallFit(wall,c,x);
-			if(mode!=='live'){
-				if(c.url){w.URL.revokeObjectURL(c.url);c.url=null}
-				let src=x.img.getAttribute('src');if(src&&!x.img.hidden){if(c.img.getAttribute('src')!==src)c.img.src=src;c.img.hidden=false}else{c.img.removeAttribute('src');c.img.hidden=true}
-				c.label.textContent='Камера '+ch+(x.overlay.textContent?' · '+x.overlay.textContent:'');c.frame=-1;return
-			}
-			let g=x.g,controller=new AbortController();c.abort=controller;let timer=w.setTimeout(()=>controller.abort(),4000);
-			try{
-				let r=await w.fetch('/status?slot='+x.slot+'&brief=1',{headers:{'X-Bridge-Key':key},cache:'no-store',signal:controller.signal});
-				if(!r.ok)throw Error('HTTP '+r.status);let {stats:s}=await r.json();
-				if(wall.win!==w||x.g!==g||mode!=='live'||wall.cells.get(ch)!==c)return;
-				c.label.textContent='Камера '+ch+(s.Error?' · '+s.Error:!s.Running?' · '+(s.State||'Остановлено'):'');
-				if(!s.Running){c.img.hidden=true;c.frame=-1;return}
-				if(c.g===g&&c.frame===s.Frames)return;
-				let im=await w.fetch('/frame?slot='+x.slot,{headers:{'X-Bridge-Key':key},cache:'no-store',signal:controller.signal});
-				if(im.status!==200)return;let b=await im.blob();
-				if(wall.win!==w||x.g!==g||mode!=='live'||wall.cells.get(ch)!==c)return;
-				let url=w.URL.createObjectURL(b);if(c.url)w.URL.revokeObjectURL(c.url);c.url=url;c.img.src=url;c.img.hidden=false;c.g=g;c.frame=s.Frames
-			}catch(e){if(wall.win===w)c.label.textContent='Камера '+ch+' · ожидание кадров'}finally{w.clearTimeout(timer);if(c.abort===controller)c.abort=null}
-		}))
-	}catch{closeWall(wall)}finally{wall.polling=false}
+ if(!wall.win||wall.win.closed||quit){if(wallWindows.get(wall.id)===wall)closeWall(wall);return}
+ if(wall.polling)return;wall.polling=true;
+ try{
+  wallControls(wall);wall.title.textContent='Стена '+wall.id+' · '+(wall.mode==='live'?'Живое видео':'Архив');
+  for(let c of wall.cells.values())wallFit(wall,c,c);
+  if(wall.mode==='live')await Promise.allSettled([...wall.cells.values()].map(c=>wallLiveFrame(wall,c)));
+  else wallArchiveTick(wall,performance.now())
+ }catch(e){fail(e)}finally{wall.polling=false}
 }
 function openWall(existing){
 	if(quit||!authenticated)return;
 	let ps=prefs.wallProfiles[wallDeviceKey()]||[];
 	if(!existing&&ps.length>=8){fail(Error('Не более 8 профилей видеостены'));return}
 	let id=Math.max(wallSerial,...ps.map(p=>p.id),...wallWindows.keys())+1;wallSerial=id;
-	let wall=existing||{id,device:wallDeviceKey(),assigned:new Set(),rotations:{},aspects:{},cells:new Map()};
+	let wall=existing||{id,device:wallDeviceKey(),assigned:new Set(),rotations:{},aspects:{},streams:{},mode:'live',cells:new Map()};
 	if(wallWindows.size>=8&&!existing){fail(Error('Не более 8 окон видеостены'));return}
 	let left=Number.isFinite(window.screenX)?Math.round(window.screenX+40):40,top=Number.isFinite(window.screenY)?Math.round(window.screenY+40):40;
 	let w=window.open('about:blank','HealthyDVR-wall-'+wall.id+'-'+Date.now(),'popup=yes,width=960,height=650,left='+left+',top='+top);
 	if(!w){fail(Error('Браузер заблокировал окно. Разрешите всплывающие окна для HealthyDVR.'));wallWindows.set(wall.id,wall);wallButtons();return}
-	wall.win=w;wall.cells=new Map();wall.sig=null;wall.polling=false;
+	wall.win=w;wall.cells=new Map();wall.sig=null;wall.polling=false;wall.streams=wall.streams||{};wall.mode=wall.mode==='archive'?'archive':'live';wallInitArchive(wall);
 	let d=w.document;d.title='HealthyDVR — видеостена '+wall.id;d.body.replaceChildren();
-	let style=d.createElement('style');style.textContent='*{box-sizing:border-box}body{margin:0;background:#111;color:#ddd;font:14px system-ui;display:flex;flex-direction:column;height:100vh}header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px;background:#20262e}button{background:#303943;color:#eee;border:1px solid #57616d;border-radius:4px;padding:5px 8px;cursor:pointer}#wallChoices{display:flex;flex-wrap:wrap;gap:5px;flex:1}.wallGrid{flex:1;min-height:0;display:grid;gap:3px;padding:3px;background:#000}.wallCell{position:relative;min-width:0;min-height:0;overflow:hidden;display:grid;place-items:center}.wallFrame{position:relative;overflow:hidden;background:#050505}.wallCell img{display:block}.wallControls{position:absolute;bottom:2px;right:2px;display:flex;gap:3px}.wallControls select{font:11px system-ui;color:#eee;background:#303943;border:1px solid #57616d;cursor:pointer}label:has(input:enabled),input[type=checkbox]:enabled{cursor:pointer}.wallCell span{position:absolute;left:5px;top:5px;max-width:95%;background:#0009;padding:3px}.wallEmpty{padding:10px;text-align:center}[hidden]{display:none!important}:fullscreen header{opacity:0;transition:opacity .15s}:fullscreen header:hover,:fullscreen header:focus-within{opacity:1}';
+	let style=d.createElement('style');style.textContent='*{box-sizing:border-box}body{margin:0;background:#111;color:#ddd;font:14px system-ui;display:flex;flex-direction:column;height:100vh}header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px;background:#20262e}button,select,input{font:inherit;background:#303943;color:#eee;border:1px solid #57616d;border-radius:4px;padding:5px 8px;cursor:pointer}#wallChoices{display:flex;flex-wrap:wrap;gap:5px;flex:1}.wallChosen{background:#315c89;border-color:#86bfff}.wallArchive{padding:5px;background:#20262e}.wallArchive .row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.wallArchive input[type=range]{flex:1;min-width:100px}.wallTrack{position:relative;height:22px;border:1px solid #536173;background:#11161d;cursor:crosshair;margin-top:4px}.wallTrack span{position:absolute;top:3px;bottom:3px;background:#4b91c7;pointer-events:none}.wallTrack span.event{background:#d99a43}.wallTrack i{position:absolute;top:0;bottom:0;background:#fff;width:2px;pointer-events:none}.wallTicks{display:flex;justify-content:space-between;font-size:10px;color:#a7b3c3}.wallStatus{font-size:12px;color:#b6c8dd}.wallGrid{flex:1;min-height:0;display:grid;gap:3px;padding:3px;background:#000}.wallCell{position:relative;min-width:0;min-height:0;overflow:hidden;display:grid;place-items:center}.wallFrame{position:relative;overflow:hidden;background:#050505}.wallCell img{display:block}.wallControls{position:absolute;bottom:2px;right:2px;display:flex;gap:3px}.wallControls select{font:11px system-ui;color:#eee;background:#303943;border:1px solid #57616d;cursor:pointer}label:has(input:enabled),input[type=checkbox]:enabled{cursor:pointer}.wallCell span{position:absolute;left:5px;top:5px;max-width:95%;background:#0009;padding:3px}.wallEmpty{padding:10px;text-align:center}[hidden]{display:none!important}:fullscreen header{opacity:0;transition:opacity .15s}:fullscreen header:hover,:fullscreen header:focus-within{opacity:1}';
 	d.head.append(style);
 	let header=d.createElement('header'),title=d.createElement('b'),choices=d.createElement('div');choices.id='wallChoices';
 	let full=d.createElement('button');full.textContent='Полный экран';full.onclick=()=>{if(d.fullscreenElement)d.exitFullscreen().catch(()=>{});else d.documentElement.requestFullscreen().catch(()=>{})};
-	let all=d.createElement('button');all.textContent='Все';all.onclick=()=>{wall.assigned=new Set(selected.keys());saveWall(wall);wall.sig=null;wallControls(wall)};
-	let none=d.createElement('button');none.textContent='Снять';none.onclick=()=>{wall.assigned.clear();saveWall(wall);wall.sig=null;wallControls(wall)};
-	header.append(title,choices,all,none,full);
-	let grid=d.createElement('div'),empty=d.createElement('div');grid.className='wallGrid';empty.className='wallEmpty';empty.textContent='Выберите камеры в основном окне HealthyDVR, затем отметьте их здесь.';
-	d.body.append(header,empty,grid);Object.assign(wall,{title,choices,grid,empty});wallWindows.set(wall.id,wall);saveWall(wall);wallControls(wall);
-	wall.timer=w.setInterval(()=>wallPoll(wall),150);wallPoll(wall);wallButtons();$('wallPick').value=String(wall.id);
+	let all=d.createElement('button');all.textContent='Все';all.onclick=()=>{wall.assigned=new Set(wallChannels());wall.sig=null;wallSelectionChanged(wall);wallControls(wall)};
+	let none=d.createElement('button');none.textContent='Снять';none.onclick=()=>{wall.assigned.clear();wall.sig=null;wallSelectionChanged(wall);wallControls(wall)};
+	let live=d.createElement('button'),archive=d.createElement('button');live.textContent='Живое видео';archive.textContent='Архив';live.onclick=()=>wallSetMode(wall,'live');archive.onclick=()=>wallSetMode(wall,'archive');header.append(title,live,archive,choices,all,none,full);
+	let grid=d.createElement('div'),empty=d.createElement('div');grid.className='wallGrid';empty.className='wallEmpty';empty.textContent='Выберите камеры регистратора.';
+	d.body.append(header,empty,grid);Object.assign(wall,{title,choices,grid,empty,liveButton:live,archiveButton:archive});wallBuildArchive(wall,d);wallWindows.set(wall.id,wall);wallUpdateMode(wall);saveWall(wall);wallControls(wall);
+	wall.timer=setInterval(()=>wallPoll(wall),100);wallPoll(wall);wallButtons();$('wallPick').value=String(wall.id);
 }
 $('wallNew').onclick=()=>openWall();
 $('wallRecover').textContent='Открыть / вернуть';$('wallRecover').title='Открыть сохранённый профиль или пересоздать выбранное окно';
-$('wallRecover').onclick=()=>{let id=Number($('wallPick').value),wall=wallWindows.get(id);if(wall){closeWall(wall,false);openWall(wall)}else{let p=wallProfile(id);if(p)openWall({id,device:wallDeviceKey(),assigned:new Set(p.channels),rotations:{...p.rotations},aspects:{...p.aspects},cells:new Map()})}};
+$('wallRecover').onclick=()=>{let id=Number($('wallPick').value),wall=wallWindows.get(id);if(wall){closeWall(wall,false);openWall(wall)}else{let p=wallProfile(id);if(p)openWall({id,device:wallDeviceKey(),assigned:new Set(p.channels),rotations:{...p.rotations},aspects:{...p.aspects},streams:{...p.streams},mode:p.mode,day:p.day,position:p.position,speed:p.speed,cells:new Map()})}};
 $('wallDelete').onclick=()=>{let id=Number($('wallPick').value),wall=wallWindows.get(id);if(wall)closeWall(wall);prefs.wallProfiles[wallDeviceKey()]=(prefs.wallProfiles[wallDeviceKey()]||[]).filter(p=>p.id!==id);savePrefs();wallButtons()};
 $('wallClose').onclick=()=>{let wall=wallWindows.get(Number($('wallPick').value));if(wall)closeWall(wall)};
 window.addEventListener('pagehide',()=>{for(let wall of [...wallWindows.values()])closeWall(wall)});
