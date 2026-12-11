@@ -43,6 +43,11 @@ type wallProfile struct{
  Channels []int `json:"channels"`
  Rotations map[int]int `json:"rotations,omitempty"`
  Aspects map[int]string `json:"aspects,omitempty"`
+ Streams map[int]string `json:"streams,omitempty"`
+ Mode string `json:"mode,omitempty"`
+ Day string `json:"day,omitempty"`
+ Position int `json:"position,omitempty"`
+ Speed float64 `json:"speed,omitempty"`
 }
 func cloneWallProfiles(src map[string][]wallProfile)map[string][]wallProfile{
  out:=map[string][]wallProfile{}
@@ -55,8 +60,13 @@ func validateWallProfiles(src map[string][]wallProfile)error{
   if len(k)>1024||len(ps)>8{return fmt.Errorf("invalid wall profiles")}
   seen:=map[int]bool{}
   for _,p:=range ps{
-   if p.ID<1||p.ID>1000000||seen[p.ID]||len(p.Channels)>32||len(p.Rotations)>32||len(p.Aspects)>32{return fmt.Errorf("invalid wall profile")}
+   if p.ID<1||p.ID>1000000||seen[p.ID]||len(p.Channels)>32||len(p.Rotations)>32||len(p.Aspects)>32||len(p.Streams)>32{return fmt.Errorf("invalid wall profile")}
    seen[p.ID]=true
+   if p.Mode!=""&&p.Mode!="live"&&p.Mode!="archive"{return fmt.Errorf("invalid wall mode")}
+   if p.Day!=""{if _,e:=time.Parse("2006-01-02",p.Day);e!=nil{return fmt.Errorf("invalid wall date")}}
+   if p.Position<0||p.Position>=86400{return fmt.Errorf("invalid wall position")}
+   switch p.Speed{case 0,-1,-.5,-.25,.25,.5,1,2,4,8:default:return fmt.Errorf("invalid wall speed")}
+   for ch,v:=range p.Streams{if ch<1||ch>1024||(v!="main"&&v!="sub"){return fmt.Errorf("invalid wall stream")}}
    for _,ch:=range p.Channels{if ch<1||ch>1024{return fmt.Errorf("invalid wall channel")}}
    for ch,v:=range p.Rotations{if ch<1||ch>1024||!validRotation(v){return fmt.Errorf("invalid wall rotation")}}
    for ch,v:=range p.Aspects{if ch<1||ch>1024||!validAspect(v){return fmt.Errorf("invalid wall aspect")}}
