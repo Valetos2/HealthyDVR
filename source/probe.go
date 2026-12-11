@@ -61,6 +61,8 @@ func (a *app) serveProbe(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "HTTP 403") || strings.Contains(msg, "sessionLogin rejected") || strings.Contains(msg, "sessionLogin v2 rejected"):
 			msg = "Авторизация отклонена. Проверьте логин, пароль и права пользователя: " + msg
+		case strings.Contains(msg,"HTTP 404")||strings.Contains(msg,"notSupport"):
+			msg="Интерфейс Hikvision ISAPI недоступен. Проверьте производителя и выбранный протокол (для Dahua выберите Dahua TEST): "+msg
 		case strings.Contains(msg, "network error"):
 			msg = "Регистратор недоступен. Проверьте адрес, порт и соединение: " + msg
 		default:

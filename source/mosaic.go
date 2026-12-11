@@ -126,7 +126,9 @@ func (a *app) serveMosaic(w http.ResponseWriter, r *http.Request) {
 	done := a.jobStart()
 	updateMu.Unlock()
 	defer done()
-	f, warning, err := a.exportMosaic(r.Context(), q)
+	ctx,finish,err:=exportBegin(r.Context(),r.URL.Query().Get("job"));if err!=nil{json.NewEncoder(w).Encode(map[string]string{"error":err.Error()});return}
+	defer func(){finish(err)}()
+	f,warning,err:=a.exportMosaic(ctx,q)
 	if err != nil {
 		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
@@ -206,7 +208,9 @@ func (a *app) exportMosaic(ctx context.Context, q mosaicRequest) (file, warning 
 		p    period
 	}
 	var jobs []pending
+	exportStage(ctx,"Поиск записей камер")
 	for i, ch := range q.Channels {
+		exportPart(ctx,i+1,len(q.Channels),ch);exportMeasure(ctx,float64(i),float64(len(q.Channels)),0)
 		o := q.Options
 		o.Channel = ch
 		o.Sub = false
@@ -230,6 +234,7 @@ func (a *app) exportMosaic(ctx context.Context, q mosaicRequest) (file, warning 
 	}
 	l.add("INFO", "mosaic.plan", map[string]any{"segments": len(jobs), "channels": q.Channels, "encoder": q.Encoder})
 	for i, j := range jobs {
+		exportPart(ctx,i+1,len(jobs),q.Channels[j.tile])
 		o := q.Options
 		o.Channel = q.Channels[j.tile]
 		o.From = j.p.a.Format(time.RFC3339)
@@ -277,16 +282,16 @@ func (a *app) exportMosaic(ctx context.Context, q mosaicRequest) (file, warning 
 		}
 	}
 	l.add("INFO", "mosaic.encode", map[string]any{"seconds": dur, "parts": len(parts)})
-	cmd := exec.CommandContext(ctx, ff, args...)
-	cmd.Dir = tmp
-	configureCommand(cmd)
-	b, e := cmd.CombinedOutput()
+	exportPart(ctx,0,0,0);exportStage(ctx,"Композиция, кодирование и звук")
+	b,e:=exportFF(ctx,ff,tmp,args,dur)
 	if e != nil {
 		return "", "", fmt.Errorf("FFmpeg mosaic: %v: %s", e, string(b))
 	}
 	if st, e := os.Stat(out); e != nil || st.Size() < 1024 {
 		return "", "", fmt.Errorf("empty mosaic")
 	}
+	exportStage(ctx,"Проверка MP4 и сохранение")
+	if e=exportValidate(out);e!=nil{return "","",e}
 	dest := filepath.Join(dir, fmt.Sprintf("mosaic_%s_%s.mp4", from.Format("20060102-150405"), time.Now().Format("150405.000")))
 	if e = os.Rename(out, dest); e != nil {
 		return "", "", e

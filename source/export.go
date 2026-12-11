@@ -31,6 +31,8 @@ type captureExport struct {
 	ps     *psAudio
 	target int64
 	bytes  int64
+	ctx context.Context
+	lastProgress time.Time
 }
 
 func (x *captureExport) Write(b []byte) (int, error) {
@@ -43,6 +45,10 @@ func (x *captureExport) Write(b []byte) (int, error) {
 		return n, e
 	}
 	x.ps.Write(b)
+	if x.ctx!=nil&&time.Since(x.lastProgress)>250*time.Millisecond{
+		x.lastProgress=time.Now()
+		if x.ps.baseSet{exportMeasure(x.ctx,float64(ptsDelta(x.ps.lastVideo,x.ps.base)),float64(x.target),x.bytes)}else{exportMeasure(x.ctx,0,0,x.bytes)}
+	}
 	if x.ps.baseSet && ptsDelta(x.ps.lastVideo, x.ps.base) >= x.target {
 		return n, errEnough
 	}
@@ -68,9 +74,10 @@ func (a *app) serveExport(w http.ResponseWriter, r *http.Request) {
 	done := a.jobStart()
 	updateMu.Unlock()
 	defer done()
+	ctx,finish,e:=exportBegin(r.Context(),r.URL.Query().Get("job"));if e!=nil{json.NewEncoder(w).Encode(map[string]string{"error":e.Error()});return}
 	var p,warning string
-	var e error
-	if nativeTransport(q.Options){p,warning,e=a.nativeExport(r.Context(),q)}else{p,warning,e=a.exportOne(r.Context(),q)}
+	defer func(){finish(e)}()
+	if nativeTransport(q.Options){p,warning,e=a.nativeExport(ctx,q)}else{p,warning,e=a.exportOne(ctx,q)}
 	if e != nil {
 		json.NewEncoder(w).Encode(map[string]string{"error": e.Error()})
 		return
@@ -135,6 +142,7 @@ func (a *app) exportSegment(parent context.Context, q exportRequest) (file, warn
 	defer os.RemoveAll(temp)
 	c := client()
 	defer c.CloseIdleConnections()
+	exportStage(ctx,"Подключение к архиву")
 	session, e := authenticate(ctx, c, u, o, l)
 	o.Password = ""
 	if e != nil {
@@ -180,7 +188,8 @@ func (a *app) exportSegment(parent context.Context, q exportRequest) (file, warn
 			spool.put(pts, base, b)
 		}
 	}}
-	wr := &captureExport{f: f, ps: ps, target: int64(duration * 90000)}
+	exportStage(ctx,"Получение видеоданных")
+	wr := &captureExport{f: f, ps: ps, target: int64(duration * 90000),ctx:ctx}
 	e = consumeArchive(&deadlineReader{conn: conn, r: res.Body}, wr, l, func(Stats) {})
 	ce := f.Close()
 	_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
@@ -205,6 +214,7 @@ func (a *app) exportSegment(parent context.Context, q exportRequest) (file, warn
 	if actual < 0 {
 		return "", "", fmt.Errorf("invalid video timestamps")
 	}
+	exportStage(ctx,"Подготовка аудио")
 	hasAudio := false
 	if spool != nil {
 		hasAudio, e = spool.finish()
@@ -241,15 +251,16 @@ func (a *app) exportSegment(parent context.Context, q exportRequest) (file, warn
 		args = append(args, "-aspect", ratio)
 	}
 	args = append(args, "-t", strconv.FormatFloat(duration, 'f', 3, 64), "-video_track_timescale", "90000", "-movie_timescale", "90000", "-movflags", "+faststart", "-map_metadata", "-1", "-y", out)
-	cmd := exec.CommandContext(ctx, ff, args...)
-	configureCommand(cmd)
-	b, e := cmd.CombinedOutput()
+	stage:="Упаковка MP4 и звук";if q.Mode=="h264"{stage="Перекодирование H.264 и звук"}
+	exportStage(ctx,stage)
+	b,e:=exportFF(ctx,ff,"",args,mathMinDuration(duration,actual))
 	if e != nil {
 		return "", "", fmt.Errorf("FFmpeg export: %v: %s", e, string(b))
 	}
 	if q.videoOnly {
 		cut := 0.0
 		if q.trimBefore > 0 {
+			exportStage(ctx,"Поиск и обрезка по ключевому кадру")
 			cut, e = previousKeyframe(ctx, ff, out, q.trimBefore)
 			if e != nil {
 				return "", "", e
@@ -272,9 +283,11 @@ func (a *app) exportSegment(parent context.Context, q exportRequest) (file, warn
 		}
 
 	}
+	exportStage(ctx,"Проверка MP4 и сохранение")
 	if st, e := os.Stat(out); e != nil || st.Size() < 1024 {
 		return "", "", fmt.Errorf("empty MP4")
 	}
+	if e=exportValidate(out);e!=nil{return "","",e}
 	name := fmt.Sprintf("ch%03d_%s_%s.mp4", o.Channel, from.Format("20060102-150405"), time.Now().Format("150405.000"))
 	dest := filepath.Join(dir, name)
 	if e = os.Rename(out, dest); e != nil {
@@ -289,3 +302,5 @@ func (a *app) exportSegment(parent context.Context, q exportRequest) (file, warn
 	l.add("INFO", "export.complete", map[string]any{"file": name, "seconds": actual, "audio": hasAudio})
 	return dest, warning, nil
 }
+
+func mathMinDuration(a,b float64)float64{if b>0&&b<a{return b};return a}

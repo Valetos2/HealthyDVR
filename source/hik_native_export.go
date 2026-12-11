@@ -1,7 +1,7 @@
 package main
 // Adapted from Dimm nvr.10: decoded archive export, never described as a
 // bit-exact original. Limits apply to both memory and disk usage.
-import("context";"errors";"fmt";"math";"os";"os/exec";"path/filepath";"strings";"time")
+import("context";"errors";"fmt";"math";"os";"path/filepath";"strings";"time")
 func(a *app)nativeExport(ctx context.Context,q exportRequest)(file,warning string,err error){
 	ff:=findFFmpeg(a.root);if ff==""{return "","",errors.New("Для MP4 установите FFmpeg")}
 	from,e:=time.Parse(time.RFC3339,q.From);to,e2:=time.Parse(time.RFC3339,q.To)
@@ -13,6 +13,7 @@ func(a *app)nativeExport(ctx context.Context,q exportRequest)(file,warning strin
 	tmp,e:=os.MkdirTemp(root,".native-export-");if e!=nil{return "","",e};defer os.RemoveAll(tmp)
 	var stamps []float64;var first uint32;var audio []nativeTimedAudio;var total int64;atotal:=0
 	q.Archive=true;q.Sub=false
+	exportPart(ctx,1,1,q.Channel);exportStage(ctx,"Получение и декодирование SDK")
 	_,e=a.nativeCapture(ctx,q.Options,u,l,true,func(k byte,stamp uint32,b []byte)error{
 		if k=='m'{return nil}
 		if k=='a'{if q.Sound{atotal+=len(b);if atotal>4<<20{return errors.New("export audio limit")};audio=append(audio,nativeTimedAudio{stamp,b})};return nil}
@@ -23,13 +24,16 @@ func(a *app)nativeExport(ctx context.Context,q exportRequest)(file,warning strin
 		if (len(stamps)>0&&t==stamps[len(stamps)-1])||t>=to.Sub(from).Seconds(){return nil}
 		total+=int64(len(b));if total>2<<30||len(stamps)>=12000{return errors.New("export disk or frame limit")}
 		if e:=os.WriteFile(filepath.Join(tmp,fmt.Sprintf("f%06d.jpg",len(stamps))),b,0600);e!=nil{return e}
-		stamps=append(stamps,t);return nil
+		stamps=append(stamps,t);exportMeasure(ctx,t,to.Sub(from).Seconds(),total);return nil
 	})
 	if e!=nil{return "","",e};if len(stamps)<2{return "","",errors.New("SDK export: недостаточно кадров")}
 	tail:=math.Min(to.Sub(from).Seconds(),stamps[len(stamps)-1]+stamps[len(stamps)-1]/float64(len(stamps)-1));if tail<=0{return "","",errors.New("SDK export: нет длительности")}
+	exportStage(ctx,"Синхронизация звука")
 	audioBytes:=nativeAlignAudio(audio,first,tail)
 	if e=nativeMux(ctx,ff,tmp,stamps,tail,audioBytes);e!=nil{return "","",e}
 	file=filepath.Join(root,fmt.Sprintf("NVR-CH%02d-%s-%d.mp4",q.Channel,from.UTC().Format("20060102-150405Z"),time.Now().UnixNano()))
+	exportStage(ctx,"Проверка MP4 и сохранение")
+	if e=exportValidate(filepath.Join(tmp,"output.mp4"));e!=nil{return "","",e}
 	if e=os.Rename(filepath.Join(tmp,"output.mp4"),file);e!=nil{return "","",e}
 	warning=fmt.Sprintf("Перекодировано; %.2f с, абсолютное время не подтверждено",tail)
 	if q.Sound&&len(audioBytes)==0{warning+="; аудиокадры не получены"};if tail<to.Sub(from).Seconds()-.5{warning+="; интервал неполный"}
@@ -46,5 +50,6 @@ func nativeMux(ctx context.Context,ff,tmp string,stamps []float64,tail float64,a
 	args=append(args,"-map","0:v:0","-c:v","libx264","-preset","veryfast","-threads","2","-crf","20","-pix_fmt","yuv420p","-fps_mode","vfr")
 	if len(audio)>0{args=append(args,"-map","1:a:0","-c:a","aac","-b:a","64k")}else{args=append(args,"-an")}
 	args=append(args,"-t",fmt.Sprintf("%.3f",tail),"-movflags","+faststart","output.mp4")
-	cmd:=exec.CommandContext(ctx,ff,args...);cmd.Dir=tmp;configureCommand(cmd);if cmd.Run()!=nil{return errors.New("FFmpeg: не удалось сформировать MP4")};return nil
+	exportStage(ctx,"Перекодирование H.264 и звук")
+	if _,e:=exportFF(ctx,ff,tmp,args,tail);e!=nil{return errors.New("FFmpeg: не удалось сформировать MP4")};return nil
 }

@@ -31,7 +31,7 @@ import (
 //go:embed ui.html
 var page string
 
-const version = "0.2.1"
+const version = "0.2.2"
 const maxChannels = 32
 const rawLimit = 256 * 1024 * 1024
 
@@ -1187,6 +1187,8 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		reply(map[string]bool{"ok":true})
 	case "/export":
 		a.serveExport(w, r)
+	case "/export-progress":
+		a.serveExportProgress(w,r)
 	case "/mosaic":
 		a.serveMosaic(w, r)
 	case "/openexports":

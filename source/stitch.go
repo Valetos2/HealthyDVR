@@ -273,9 +273,8 @@ func concatVideo(ctx context.Context, ff, dir string, paths []string, sound bool
 		args = append(args, "-aspect", ratio)
 	}
 	args = append(args, "-video_track_timescale", "90000", "-movie_timescale", "90000", "-movflags", "+faststart", "-map_metadata", "-1", "-y", out)
-	cmd := exec.CommandContext(ctx, ff, args...)
-	configureCommand(cmd)
-	if b, e := cmd.CombinedOutput(); e != nil {
+	exportStage(ctx,"Формирование итогового MP4 и звук")
+	if b,e:=exportFF(ctx,ff,"",args,total);e!=nil{
 		return "", fmt.Errorf("MP4 concat: %v: %s", e, b)
 	} else {
 		msg := strings.ToLower(string(b))
@@ -300,6 +299,7 @@ func (a *app) exportOne(ctx context.Context, q exportRequest) (string, string, e
 		return "", "", fmt.Errorf("FFmpeg не найден")
 	}
 	q.Sub = false
+	exportStage(ctx,"Поиск записей")
 	v, e := a.archiveQuery(ctx, ArchiveOptions{Options: q.Options, Day: from.UTC().Format("2006-01-02")}, "records")
 	if e != nil {
 		return "", "", e
@@ -324,6 +324,7 @@ func (a *app) exportOne(ctx context.Context, q exportRequest) (string, string, e
 	var paths []string
 	var warns []string
 	for i, p := range periods {
+		exportPart(ctx,i+1,len(periods),q.Channel)
 		r := q
 		r.outputDir = tmp
 		r.videoOnly = true
@@ -353,7 +354,9 @@ func (a *app) exportOne(ctx context.Context, q exportRequest) (string, string, e
 		}
 		paths = append(paths, f)
 	}
+	exportPart(ctx,0,0,q.Channel)
 	if q.Mode == "h264" {
+		exportStage(ctx,"Согласование параметров H.264")
 		var changed bool
 		paths, changed, e = normalizeH264(ctx, ff, tmp, paths)
 		if e != nil {
@@ -363,10 +366,13 @@ func (a *app) exportOne(ctx context.Context, q exportRequest) (string, string, e
 			warns = append(warns, "Различающиеся параметры видео приведены к единому H.264 (25 FPS) для совместимости.")
 		}
 	}
+	exportStage(ctx,"Склейка и подготовка звука")
 	out, e := concatVideo(ctx, ff, tmp, paths, q.Sound, q.AspectMode)
 	if e != nil {
 		return "", "", e
 	}
+	exportStage(ctx,"Проверка MP4 и сохранение")
+	if e=exportValidate(out);e!=nil{return "","",e}
 	dest := filepath.Join(dir, fmt.Sprintf("ch%03d_%s_%s.mp4", q.Channel, from.Format("20060102-150405"), time.Now().Format("150405.000")))
 	if e = os.Rename(out, dest); e != nil {
 		return "", "", e
@@ -431,6 +437,8 @@ func normalizeH264(ctx context.Context, ff, dir string, paths []string) ([]strin
 	}
 	out := make([]string, 0, len(paths))
 	for i, p := range paths {
+		exportPart(ctx,i+1,len(paths),0)
+		exportStage(ctx,"Согласование параметров H.264")
 		dst := filepath.Join(dir, fmt.Sprintf("compatible-%06d.mp4", i))
 		filter := fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=%d:%d:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=25", w, h, w, h)
 		cmd := exec.CommandContext(ctx, ff, "-v", "error", "-i", p, "-map", "0:v:0", "-an", "-vf", filter, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", "18", "-video_track_timescale", "90000", "-movie_timescale", "90000", "-y", dst)
