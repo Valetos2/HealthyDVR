@@ -1,6 +1,6 @@
 # HealthyDVR — developer / AI handoff
 
-Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.2.5 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
+Read `README.md` and `project.json` before editing. The repository is a local DVR client, not a universal camera driver or a browser plugin. The version is 0.2.6 TEST, a separate experimental Dahua adapter on the test branch. Stable main is not changed. The source of truth is the Go and browser code in `source/`, not historical incremental patch scripts.
 
 ## Architecture
 
@@ -51,3 +51,5 @@ Dahua is explicitly opt-in: dahua.go implements RPC2 Default login and read-only
 0.2.4 FFmpeg UI fix: GET /ffmpeg returns updateState including error, not an API failure envelope. Use allowStatusError for this specific endpoint and cancel state. Never throw before applying terminal running=false. Stable text nodes and separate original public request URL (never signed redirects), preserve text selection. Canceling flag and context cancellation across retries, hashing and extraction, terminal cleanup before re-enable. Local import aborts upload. No claim real-network validation until tested.
 
 0.2.5: view_preferences.go stores server-owned successful-probe history (no password/key/token) and validated rotation/wall profiles; normal preferences cannot overwrite history. Camera aspect/rotation shared across live/archive and inherited in mirrored walls, per-wall override; browser transform only, native preview bounds mapped to unrotated dimensions. Fit tile inside allocated layout rectangle by default, fixed grid optional. Mosaic rotation optional, original export unchanged. FFmpeg install stops selected streams only if missing. Current walls still mirror main camera pool/mode; independent live/archive session broker not implemented yet; do not claim otherwise. See NEXT_TEST_PLAN.md.
+
+0.2.6 regression fix: restore refreshSpeakers deleted during applyAspect rewrite. Run node scripts/ui-connection-test.cjs on both CI platforms, not just syntax check. It executes actual mute/layout/clearConnection and speaker-state code in an isolated VM with stubbed DOM/network. It is not a full browser or recorder test. JS errors are logged when enabled, enum type and numeric line/column only, never raw messages/stacks. Preserve all 0.2.5 changes.

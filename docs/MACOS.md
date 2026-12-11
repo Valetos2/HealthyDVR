@@ -1,4 +1,4 @@
-# HealthyDVR 0.2.5 TEST — macOS ARM64
+# HealthyDVR 0.2.6 TEST — macOS ARM64
 
 Первая экспериментальная сборка для Apple Silicon (целевой испытатель: Mac mini M4, macOS Tahoe 26.6.2 по его сообщению). Общая кодовая база с Windows 0.2.1. Поддержка Dahua и Hikvision Legacy в пределах существующей реализации; нативный Hikvision SDK / Hik-Connect и D3D11VA недоступны на Mac. CPU-декодирование; VideoToolbox пока не реализован. Работа с реальным регистратором и Safari ещё не проверена.
 
