@@ -1,0 +1,22 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync('source/ui.html','utf8');
+function section(a,b){let i=html.indexOf(a),j=html.indexOf(b,i);assert.ok(i>=0&&j>i,a);return html.slice(i,j)}
+const seeks=[],views=[];
+const ctx=vm.createContext({zooms:[60,120,300,600,900,1800,3600,7200,21600,43200,86400],wallDrawTrack:w=>views.push(w.viewStart),wallSeek:(w,t)=>seeks.push(t)});
+vm.runInContext(section('function frameAt(','function showAt(')+'\n'+section('function wallFrameChoice(','function wallArchiveTick(')+'\n'+section('function wallClampView(','function wallDrawTrack('),ctx);
+let e={start:100,frames:['a','b','c'],times:[0,2,4.2],fps:15};
+assert.equal(ctx.wallFrameChoice(e,104.1,true).index,1);
+let tail=ctx.wallFrameChoice(e,104.8,true);assert.equal(tail.index,2);assert.equal(tail.missing,true);assert.equal(tail.hard,false);
+tail=ctx.wallFrameChoice(e,104.8,false);assert.equal(tail.index,-1);assert.equal(tail.hard,false);
+assert.equal(ctx.wallFrameChoice({start:100,frames:[],times:[]},101,true).hard,true);
+assert.equal(ctx.wallFrameChoice(e,99,false).hard,false);
+let w={viewStart:1000,zoom:600,follow:true,drag:null},captured=false;
+let track={getBoundingClientRect:()=>({left:0,width:600}),setPointerCapture(){captured=true},hasPointerCapture:()=>captured,releasePointerCapture(){captured=false},classList:{add(){},remove(){}},addEventListener(){}};
+ctx.wireWallTimeline(w,track);
+let ev=(x)=>({button:0,pointerId:1,clientX:x,clientY:0,preventDefault(){}});
+track.onpointerdown(ev(100));track.onpointermove(ev(102));track.onpointerup(ev(102));assert.equal(seeks.length,1);assert.equal(seeks[0],1102);
+track.onpointerdown(ev(100));track.onpointermove(ev(200));track.onpointerup(ev(200));assert.equal(seeks.length,1);assert.equal(w.viewStart,900);assert.equal(w.follow,false);
+track.onpointerdown(ev(100));track.onpointermove(ev(10000));track.onpointerup(ev(10000));assert.equal(w.viewStart,0);
+track.onpointerdown(ev(100));track.onpointermove(ev(-100000));track.onpointerup(ev(-100000));assert.equal(w.viewStart,85800);
+track.onpointerdown(ev(100));track.onpointercancel(ev(100));assert.equal(seeks.length,1);
+console.log('Wall short-clip classification and timeline drag regression PASS');

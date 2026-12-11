@@ -46,6 +46,8 @@ jobs:
         run: node scripts/ui-ffmpeg-test.cjs
       - name: Shared live and archive ownership regression
         run: node scripts/ui-wall-test.cjs
+      - name: Wall archive and timeline regression
+        run: node scripts/ui-wall-archive-test.cjs
       - name: Go tests on macOS ARM64
         working-directory: source
         run: go test ./...
@@ -70,6 +72,6 @@ jobs:
           (cd artifact && shasum -a 256 "$name" > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v6
         with:
-          name: HealthyDVR-0.3.0-TEST-macOS-ARM64
+          name: HealthyDVR-0.3.1-TEST-macOS-ARM64
           path: artifact/
           if-no-files-found: error
