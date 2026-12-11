@@ -28,6 +28,10 @@ type preferences struct {
 	FragmentsCollapsed bool              `json:"fragmentsCollapsed"`
 	Aspects            map[string]bool   `json:"aspects"`
 	AspectModes        map[string]string `json:"aspectModes"`
+	Rotations map[string]int `json:"rotations,omitempty"`
+	FixedTiles bool `json:"fixedTiles,omitempty"`
+	History []connectionHistory `json:"history,omitempty"`
+	WallProfiles map[string][]wallProfile `json:"wallProfiles,omitempty"`
 }
 type settingsStore struct {
 	mu      sync.Mutex
@@ -59,6 +63,10 @@ func (s *settingsStore) get() preferences {
 	defer s.mu.Unlock()
 	p := s.value
 	p.ArchiveBounds = nil // server-owned; ordinary UI preference saves cannot overwrite it
+	p.History=append([]connectionHistory{},s.value.History...)
+	p.Rotations=map[string]int{}
+	for k,v:=range s.value.Rotations{p.Rotations[k]=v}
+	p.WallProfiles=cloneWallProfiles(s.value.WallProfiles)
 	p.Codecs = map[string]string{}
 	for k, v := range s.value.Codecs {
 		p.Codecs[k] = v
@@ -95,7 +103,11 @@ func (s *settingsStore) set(p preferences) error {
 			return fmt.Errorf("invalid aspect")
 		}
 	}
-	p.ArchiveBounds = s.value.ArchiveBounds
+	if len(p.Rotations)>4096{return fmt.Errorf("too many rotation preferences")}
+	for _,v:=range p.Rotations{if !validRotation(v){return fmt.Errorf("invalid rotation")}}
+	if e:=validateWallProfiles(p.WallProfiles);e!=nil{return e}
+	p.ArchiveBounds=s.value.ArchiveBounds
+	p.History=s.value.History
 	return s.writeLocked(p)
 }
 

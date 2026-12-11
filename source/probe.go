@@ -45,6 +45,7 @@ func (a *app) serveProbe(w http.ResponseWriter, r *http.Request) {
 	if o.Vendor == "dahua" {
 		v, err := probeDahua(ctx, u, o, l)
 		if err != nil { reply(map[string]string{"error":err.Error()}); return }
+		a.rememberConnection(o,l)
 		reply(v)
 		return
 	}
@@ -52,7 +53,7 @@ func (a *app) serveProbe(w http.ResponseWriter, r *http.Request) {
 	if nativeTransport(o){
 		if runtime.GOOS!="windows"{reply(map[string]string{"error":"Hikvision Native SDK доступен только в Windows x64"});return}
 		v,e:=nativeProbe(ctx,c,u,o,l);if e!=nil{l.add("WARN","hik.native.probe.error",e.Error());reply(map[string]string{"error":e.Error()});return}
-		reply(v);return
+		a.rememberConnection(o,l);reply(v);return
 	}
 	session, e := authenticate(ctx, c, u, o, l)
 	o.Password = ""
@@ -81,6 +82,7 @@ func (a *app) serveProbe(w http.ResponseWriter, r *http.Request) {
 		l.add("WARN", "probe.logout", e.Error())
 		result["warning"] = fmt.Sprint("Не подтверждён выход из тестовой сессии")
 	}
+	a.rememberConnection(o,l)
 	result["events"] = l.snapshot()
 	reply(result)
 }

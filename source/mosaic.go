@@ -23,6 +23,7 @@ type mosaicRequest struct {
 	Channels     []int
 	Aspects      map[int]bool
 	AspectModes  map[int]string
+	Rotations map[int]int
 	SoundChannel int
 	Width        int
 	Encoder      string
@@ -168,6 +169,7 @@ func (a *app) exportMosaic(ctx context.Context, q mosaicRequest) (file, warning 
 			return "", "", fmt.Errorf("invalid aspect")
 		}
 	}
+	for ch,v:=range q.Rotations{if !seen[ch]||!validRotation(v){return "","",fmt.Errorf("invalid rotation")}}
 	if q.SoundChannel != 0 && !seen[q.SoundChannel] {
 		return "", "", fmt.Errorf("invalid audio channel")
 	}
@@ -368,15 +370,19 @@ func mosaicArgs(q mosaicRequest, parts []mosaicPart, gap, out string, dur float6
 			if mode == "" && q.Aspects[q.Channels[i]] {
 				mode = "auto"
 			}
+			rot:=q.Rotations[q.Channels[i]]
+			prefix:=""
+			switch rot{case 90:prefix="transpose=clock,";case -90:prefix="transpose=cclock,";case 180:prefix="hflip,vflip,"}
 			if mode != "" && mode != "fill" {
 				ratio := "dar"
 				if v, ok := aspectRatio(mode); ok {
 					ratio = strings.ReplaceAll(v, ":", "/")
+					if rot==90||rot== -90{ratio="1/("+ratio+")"}
 				}
 				// Fit the requested display aspect inside the tile, not the coded raster.
 				scale = fmt.Sprintf("scale=w='max(2,trunc(min(%d,%d*(%s))/2)*2)':h='max(2,trunc(min(%d,%d/(%s))/2)*2)',setsar=1,pad=%d:%d:(ow-iw)/2:(oh-ih)/2", r.W, r.H, ratio, r.H, r.W, ratio, r.W, r.H)
 			}
-			filters = append(filters, fmt.Sprintf("[%d:v]trim=duration=%.3f,%s,setsar=1,fps=25,setpts=PTS-STARTPTS+%.3f/TB[%s]", j+1, p.Duration, scale, p.Start, v), fmt.Sprintf("[%s][%s]overlay=eof_action=pass:repeatlast=0:enable='gte(t,%.3f)*lt(t,%.3f)'[%s]", last, v, p.Start, p.Start+p.Duration, next))
+			filters = append(filters, fmt.Sprintf("[%d:v]trim=duration=%.3f,%s,setsar=1,fps=25,setpts=PTS-STARTPTS+%.3f/TB[%s]", j+1, p.Duration, prefix+scale, p.Start, v), fmt.Sprintf("[%s][%s]overlay=eof_action=pass:repeatlast=0:enable='gte(t,%.3f)*lt(t,%.3f)'[%s]", last, v, p.Start, p.Start+p.Duration, next))
 			last = next
 		}
 		outputs = append(outputs, "["+last+"]")

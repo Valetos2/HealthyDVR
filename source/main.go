@@ -31,7 +31,7 @@ import (
 //go:embed ui.html
 var page string
 
-const version = "0.2.4"
+const version = "0.2.5"
 const maxChannels = 32
 const rawLimit = 256 * 1024 * 1024
 
@@ -1208,6 +1208,8 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		a.serveDahuaIndex(w, r)
 	case "/ui-event":
 		a.serveUIEvent(w,r)
+	case "/history":
+		a.serveHistory(w,r)
 	case "/settings":
 		if a.settings == nil {
 			http.Error(w, "settings unavailable", 500)
